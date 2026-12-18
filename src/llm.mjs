@@ -265,6 +265,11 @@ export function errorMessage(body) {
 		const json = JSON.parse(body);
 		const error = json.error ?? json.message ?? json.detail ?? json;
 		message = typeof error === "string" ? error : (error.message ?? JSON.stringify(error));
+		// 只提取 Google 的错误枚举，不显示包含项目资料的 metadata。
+		if (Array.isArray(error?.details)) {
+			const reason = error.details.find(item => item?.["@type"] === "type.googleapis.com/google.rpc.ErrorInfo")?.reason;
+			if (typeof reason === "string" && /^[A-Z][A-Z0-9_]{1,79}$/.test(reason)) message = reason + " · " + (error.message || "请求失败");
+		}
 	} catch {
 		// 不是 JSON（比如中转站返回的网页），直接用原文
 	}

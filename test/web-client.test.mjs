@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { surge } from "./surge-global.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "../src/compose.mjs";
-import { defaultSystemPrompt } from "../src/config.mjs";
+import { defaultSystemPrompt, resolveConfig } from "../src/config.mjs";
 import { FEATURES, describeFeatures } from "../src/features.mjs";
 import { readSettings } from "../src/settings.mjs";
-import { recordPass, recordRequest, recordTest } from "../src/state.mjs";
+import { testConfigId, recordPass, recordRequest, recordTest } from "../src/state.mjs";
 import { DEFAULT_VISION_PROMPT } from "../src/vision.mjs";
 import { client } from "../src/web-client.mjs";
 import { fakePng, startFakeProvider } from "./helpers.mjs";
@@ -223,7 +223,7 @@ test("概览：「最近请求」的「清除」先问一句，点取消什么�
 		args: GROK,
 		seed: () => {
 			seedHistory();
-			recordTest({ ok: true, ms: 900, provider: "grok", model: "grok-4.7" });
+			recordTest({ configId: testConfigId(resolveConfig(GROK)), ok: true, ms: 900, provider: "grok", model: "grok-4.7" });
 		},
 	});
 	assert.equal(panel.log().length, 4);
@@ -582,6 +582,8 @@ test("测试绘图：交出草稿和描述，显示图片（data 地址）、格
 	assert.match(result.querySelector(".meta").textContent, /^成功 · \d+\.\d 秒 · 中转 · img-draft · 640×480 · 2 KB$/);
 	assert.equal(result.querySelector("img").attrs.src, `data:image/png;base64,${bytesToBase64(png)}`);
 
+	panel.type(panel.input("绘图", "模型"), "another-model");
+	assert.equal(panel.section("绘图").querySelector(".result"), null);
 	panel.type(panel.area("绘图"), "boom");
 	panel.button("画一张试试").click();
 	await panel.settle();

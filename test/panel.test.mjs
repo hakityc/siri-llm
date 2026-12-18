@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setInput, surge } from "./surge-global.mjs";
+import { testConfigId } from "../src/state.mjs";
 import { resolveConfig } from "../src/config.mjs";
 import { describeEntry, describeLast, describeTest, describeTotal, renderPanel, runPanel } from "../src/panel.mjs";
 import { argString, startFakeProvider } from "./helpers.mjs";
@@ -46,7 +47,7 @@ test("renderPanel：最近一次成功（对话 / 绘图）、失败，以及累
 
 test("renderPanel：颜色跟最新的一条走；测试结果只对当时的服务商和模型有效", () => {
 	const last = { ok: false, kind: "text", t: T, ms: 1, chars: 0, provider: "grok", error: "x" };
-	const test = { ok: true, t: T + 60_000, ms: 1200, provider: "grok", model: "grok-4.7" };
+	const test = { configId: testConfigId(GOOD), ok: true, t: T + 60_000, ms: 1200, provider: "grok", model: "grok-4.7" };
 	assert.equal(renderPanel(GOOD, { last, test }).style, "good", "测试比失败的请求新，说明已经修好");
 	assert.equal(rows(renderPanel(GOOD, { last, test })).at(-1), "测试  成功 · 11-05 03:13 · 1.2 秒");
 	assert.equal(rows(renderPanel(GOOD, { test: { ...test, ok: false, error: "超时" } })).at(-1), "测试  失败 · 11-05 03:13 · 1.2 秒 · 超时");

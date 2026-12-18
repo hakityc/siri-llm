@@ -49,8 +49,7 @@ export function saveSettings({ set = {}, remove = [] } = {}) {
 	const next = { ...readSettings(), ...set };
 	for (const name of remove) delete next[name];
 	pruneCustom(next);
-	if (Object.keys(next).length > 0) Storage.setItem(KEY, next);
-	else Storage.removeItem(KEY);
+	writeSettings(next);
 	return next;
 }
 
@@ -74,6 +73,14 @@ function pruneCustom(settings) {
  */
 export function clearSettings({ keepCustom = false } = {}) {
 	const kept = keepCustom ? Object.entries(readSettings()).filter(([name]) => name === "CustomIds" || parseCustomName(name)) : [];
-	if (kept.length > 0) Storage.setItem(KEY, Object.fromEntries(kept));
-	else Storage.removeItem(KEY);
+	writeSettings(Object.fromEntries(kept));
+}
+
+function writeSettings(next) {
+	const names = Object.keys(next);
+	const written = names.length ? Storage.setItem(KEY, next) : Storage.removeItem(KEY);
+	const actual = readSettings();
+	if (written === false || names.length !== Object.keys(actual).length || names.some(name => actual[name] !== next[name])) {
+		throw new Error("设置写入失败，请检查本地存储后重试。");
+	}
 }

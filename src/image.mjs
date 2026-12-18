@@ -1,6 +1,8 @@
 import { secondsLeft } from "./budget.mjs";
 import { base64ToBytes, bytesToBase64, describeImage, randomHex } from "./bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH, USER_AGENT } from "./constants.mjs";
+import { fetch } from "./deps.mjs";
+import { IMAGE_GONE } from "./siri.mjs";
 import { headerOf } from "./headers.mjs";
 import { UpstreamError, apiRoot, endpoint, errorMessage, failureText, fetchWithRetry, mergeHeaders, notJsonError } from "./llm.mjs";
 import { CHUNK_CHARS, MAX_CHUNKS, loadImage, saveImage } from "./state.mjs";
@@ -17,7 +19,7 @@ const dataUrl = ({ mime, data }) => `data:${mime};base64,${data}`;
 
 /**
  * 取对话里最近一条带照片（或已生成图片引用）的消息中的图片（最多 MAX_EDIT_IMAGES 张），用于基于原图或上一轮生成图改图。
- * 图片引用按 id 从本地存储读回；已被淘汰的引用跳过，继续往前找。
+ * 图片引用按 id 从本地存储读回；最近的图片已失效时停止查找，避免发送更早的照片。
  * @param {{role:string,parts:object[]}[]} messages 内部消息
  * @returns {{mime:string,data:string}[]} 参考照片列表；没有时为空数组
  */
@@ -26,10 +28,12 @@ export function sourceImages(messages) {
 		const resolved = [];
 		for (const part of messages[index].parts) {
 			if (resolved.length >= MAX_EDIT_IMAGES) break;
+			if (part.type === "text" && part.text === IMAGE_GONE) return [];
 			if (part.type === "image") resolved.push({ mime: part.mime, data: part.data });
 			else if (part.type === "image_ref") {
 				const stored = loadImage(part.id);
-				if (stored?.b64) resolved.push({ mime: stored.mime || part.mime, data: stored.b64 });
+				if (!stored?.b64) return [];
+				resolved.push({ mime: stored.mime || part.mime, data: stored.b64 });
 			}
 		}
 		if (resolved.length > 0) return resolved;
@@ -188,9 +192,10 @@ async function requestImage(image, prompt, { timeout, policy, images = [] }) {
 	const request = buildImageRequest(image, prompt, images);
 	let response;
 	try {
-		response = await fetchWithRetry({ ...request, method: "POST", timeout, ...(policy && { policy }) });
+		// 服务端可能已经开始计费。没有收到结果时不重复提交生成任务。
+		response = await fetch({ ...request, method: "POST", timeout, ...(policy && { policy }) });
 	} catch (error) {
-		throw new UpstreamError(`连不上画图服务：${failureText(error)}`);
+		throw new UpstreamError(`绘图结果未确认，未自动重发。连不上画图服务：${failureText(error)}`);
 	}
 	return parseImageResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
 }
@@ -212,9 +217,11 @@ export async function generateImage(image, prompt, options = {}) {
 		result = await requestImage(image, prompt, { timeout, policy, images });
 	} catch (error) {
 		const optional = (image.optionalExtra ?? []).filter(key => key in image.extra);
-		if (optional.length === 0 || ![400, 422].includes(error.status) || /user location is not supported/i.test(error.message)) throw error;
+		const detail = failureText(error).toLowerCase().replaceAll("_", "");
+		const left = secondsLeft(started, timeout);
+		if (![400, 422].includes(error.status) || left < 1 || !optional.some(key => detail.includes(key.toLowerCase().replaceAll("_", "")))) throw error;
 		const extra = Object.fromEntries(Object.entries(image.extra).filter(([key]) => !optional.includes(key)));
-		result = await requestImage({ ...image, extra }, prompt, { timeout: Math.max(1, secondsLeft(started, timeout)), policy, images });
+		result = await requestImage({ ...image, extra }, prompt, { timeout: left, policy, images });
 	}
 	// 上游响应已拿到，解码或下载新图前释放旧图引用，降低代理扩展峰值内存
 	images = null;

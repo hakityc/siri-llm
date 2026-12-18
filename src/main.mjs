@@ -105,6 +105,7 @@ async function drawImage(cfg, messages, call, replyText, left) {
 	const hasPrevGenerated = Boolean(messages.at(-2)?.role === "assistant" && messages.at(-2)?.parts.some(part => part.type === "image_ref"));
 	const useInput = call.arguments?.use_input_images === true || (call.arguments?.use_input_images !== false && (hasLatestPhoto || hasPrevGenerated) && canEditImages(cfg.image));
 	let images = useInput ? sourceImages(messages) : [];
+	if (useInput && !images.length) return fail("找不到要修改的参考图，请重新附上图片。");
 	if (images.length) log.info(`改图：附带原图 ${images.length} 张`);
 	try {
 		// 发出请求后即释放本地引用，避免旧图 base64 与新图解码/落盘重叠占满代理扩展内存

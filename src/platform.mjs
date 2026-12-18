@@ -21,11 +21,12 @@ export async function imageRequestPolicy(image, fallback) {
 	if (image.policy) return image.policy;
 	if (APP !== "Stash" || image.provider !== "vertex") return fallback;
 	const groups = await stashProxyGroups();
-	if (!groups) return "Google 服务";
+	if (!groups) return fallback;
 	const normalized = new Map(groups.map(name => [name.toLowerCase().replace(/[\s\p{P}\p{S}\p{M}]/gu, ""), name]));
 	for (const name of ["google服务", "谷歌服务", "google", "gemini"]) {
 		if (normalized.has(name)) return normalized.get(name);
 	}
+	return fallback;
 }
 
 /** 缺配置时告诉用户去哪里补（Stash 5.0 以前没有覆写参数，所以也提设置面板） */

@@ -32,6 +32,13 @@ export function client(boot) {
 
 	/** 服务端的最新数据（设置、服务商清单、接管项、统计、请求记录、运行状态） */
 	let view = null;
+	let revision = 0;
+	function invalidateResults() {
+		revision++;
+		ui.testResult = ui.drawResult = null;
+		for (const id of ["test", "hero", "image"]) slots.get(id)?.querySelector(".result")?.remove();
+	}
+
 	/** 改过但还没保存的项：名称 → 文字。密钥项为空字符串表示「要清除」 */
 	let draft = {};
 	let saving = false;
@@ -164,6 +171,7 @@ export function client(boot) {
 	 * @param {string} value 现在填的文字
 	 */
 	const edit = (name, value) => {
+		invalidateResults();
 		if (isSecret(name) ? value === "" : value === saved(name)) delete draft[name];
 		else draft[name] = value;
 		syncBar();
@@ -280,6 +288,7 @@ export function client(boot) {
 						small: true,
 						danger: true,
 						onclick: () => {
+							invalidateResults();
 							draft[name] = "";
 							syncBar();
 							renderOne(cardId);
@@ -468,6 +477,10 @@ export function client(boot) {
 		const slot = h("div", { class: "slot" });
 		const render = () => {
 			const spec = resolveThinkingSpec(target, getModel());
+			const level = val(settingName);
+			if (target === "image" && (Object.hasOwn(draft, "ImageModel") || Object.hasOwn(draft, "ImageProvider")) && level && (spec.kind === "none" || (spec.kind === "select" && !spec.levels.includes(level.toLowerCase())))) {
+				edit(settingName, "");
+			}
 			if (spec.kind === "none") {
 				slot.replaceChildren(row(label("思考强度"), h("span", { class: "value" }, spec.note)));
 				return;
@@ -647,6 +660,7 @@ export function client(boot) {
 		const vertex = item?.id === "vertex";
 		const separateGeminiKey = localOverride && item?.id === "gemini";
 		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: () => {
+			edit("ImageThinkingLevel", "");
 			if (localOverride) {
 				// 绘图模型与服务商配套。明确切换服务商时，从新的默认值开始。
 				edit("ImageModel", val("ImageProvider") === saved("ImageProvider") ? saved("ImageModel") : "");
@@ -1047,6 +1061,7 @@ export function client(boot) {
 	}
 
 	function discard() {
+		invalidateResults();
 		draft = {};
 		ui.promptMode = {};
 		renderPage();
@@ -1088,7 +1103,9 @@ export function client(boot) {
 		ui.testResult = null;
 		renderOne("hero");
 		renderOne("test");
-		ui.testResult = await api("test", { values: draft, prompt: ui.testText });
+		const started = revision;
+		const result = await api("test", { values: draft, prompt: ui.testText });
+		if (started === revision) ui.testResult = result;
 		ui.testBusy = false;
 		renderOne("hero");
 		renderOne("test");
@@ -1099,7 +1116,9 @@ export function client(boot) {
 		ui.drawBusy = true;
 		ui.drawResult = null;
 		renderOne("image");
-		ui.drawResult = await api("draw", { values: draft, prompt: ui.drawText });
+		const started = revision;
+		const result = await api("draw", { values: draft, prompt: ui.drawText });
+		if (started === revision) ui.drawResult = result;
 		ui.drawBusy = false;
 		renderOne("image");
 	}
@@ -1116,6 +1135,7 @@ export function client(boot) {
 	async function resetAll() {
 		if (!(await ask("恢复为" + source.name, "清掉面板里保存的设置，" + source.reset + "？\n自定义服务商会保留。", { confirm: "恢复", danger: true }))) return;
 		const result = await api("reset");
+		invalidateResults();
 		if (!result.ok) return toast(result.error, "bad");
 		view = result;
 		draft = {};

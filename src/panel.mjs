@@ -3,7 +3,7 @@ import { maskKey, resolveConfig } from "./config.mjs";
 import { time } from "./deps.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { loadArgs } from "./settings.mjs";
-import { readState, recordTest } from "./state.mjs";
+import { currentTest, readState, recordTest } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 
 const TITLE = "Siri 大模型";
@@ -70,8 +70,8 @@ const imageLine = image => (!image ? "未启用" : image.ok ? `${image.label}${S
  */
 export function renderPanel(cfg, state, balance) {
 	const { last } = state;
-	// 测试结果只对当时的服务商和模型有效，换了就不显示
-	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : undefined;
+	// 只显示与当前生效配置匹配的测试结果
+	const test = currentTest(state, cfg);
 	const rows = [row("对话", cfg.label ? `${cfg.label}${SEPARATOR}${cfg.model}` : "还没选好服务商")];
 	if (cfg.ok) {
 		rows.push(row("密钥", cfg.key ? maskKey(cfg.key) : "未填（自己搭的中转可以不填）"));

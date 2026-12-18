@@ -27,7 +27,7 @@
 
 还可以选择「Google Cloud（Vertex AI）」，填写 Cloud 项目 ID 和绑定该项目服务账号的 [Cloud API 密钥](https://docs.cloud.google.com/gemini/platform/models/start/api-keys?usertype=standard)。默认使用 Nano Banana 3 和 Google Cloud 的全局接口。
 
-在「绘图代理策略」可选择 Stash 的现有策略组，也可手填组名。Vertex AI 默认匹配「Google 服务」「谷歌服务」「Google」或「Gemini」策略组。绘图策略只用于试画、Siri 绘图和绘图模型列表，对话按原配置运行。
+在「绘图代理策略」可选择 Stash 的现有策略组，也可手填组名。Vertex AI 默认匹配「Google 服务」「谷歌服务」「Google」或「Gemini」策略组。自动匹配失败时沿用通用策略，未设置通用策略时按 Stash 规则处理。要固定绘图出口，请显式选择策略组。对话按原配置运行。
 
 ```sh
 npm ci

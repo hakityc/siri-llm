@@ -1,3 +1,4 @@
+import { testConfigId } from "./state.mjs";
 import { callModel } from "./llm.mjs";
 
 /** 最简单的测试问题：回答越短越快、越省钱 */
@@ -12,7 +13,7 @@ export const PING = "只回复：pong";
  */
 export async function testModel(cfg, { text = PING, timeout = cfg.timeout } = {}) {
 	const started = Date.now();
-	const base = { provider: cfg.provider, model: cfg.model };
+	const base = { configId: testConfigId(cfg), provider: cfg.provider, model: cfg.model };
 	try {
 		const reply = await callModel(cfg, [{ role: "user", parts: [{ type: "text", text }] }], { timeout, serverTools: cfg.serverTools });
 		const sources = reply.annotations?.length ?? 0;

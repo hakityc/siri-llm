@@ -116,3 +116,10 @@ test("buildImageThinkingExtra / resolveImageConfig：Gemini 绘图显式覆盖�
 
 	assert.deepEqual(buildImageThinkingExtra("https://relay.test/v1", "medium"), { reasoning_effort: "medium" });
 });
+
+test("Vertex AI 切换绘图模型时不发送旧模型专用的思考强度", () => {
+	const image = ImageModel => resolveImageConfig({ ImageProvider: "vertex", VertexKey: "fixture", VertexProject: "sample-project", ImageModel, ImageThinkingLevel: "medium" });
+	assert.deepEqual(image("gemini-3-pro-image").extra, {});
+	assert.equal(image("gemini-3.1-flash-image").extra.thinkingConfig.thinkingLevel, "MINIMAL");
+	assert.equal(image("gemini-nano-banana-3").extra.thinkingConfig.thinkingLevel, "MEDIUM");
+});

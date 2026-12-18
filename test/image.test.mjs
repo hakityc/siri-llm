@@ -5,6 +5,7 @@ import { surge } from "./surge-global.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH } from "../src/constants.mjs";
 import { MAX_EDIT_IMAGES, MAX_IMAGE_BYTES, buildImageRequest, canEditImages, generateImage, inspectImage, parseImageResponse, publishImage, sourceImages } from "../src/image.mjs";
+import { IMAGE_GONE } from "../src/siri.mjs";
 import { loadImage } from "../src/state.mjs";
 import { fakeJpeg, fakePng, reply, startFakeProvider, startUpstream, stubHttp } from "./helpers.mjs";
 
@@ -133,7 +134,7 @@ test("generateImage：默认带的参数（optionalExtra）被上游拒收时，
 	);
 });
 
-test("generateImage：只有默认参数被拒才重试；预设自带的参数、401、重试后还是失败都不多做事，报的是最后一次的原因", async t => {
+test("generateImage：只有默认参数被拒才重试；预设参数、401 和内容限制不重试", async t => {
 	const up = await startFakeProvider({ image: req => (req.headers.authorization === "Bearer bad" ? { status: 401, body: { error: { message: "bad key" } } } : { status: 400, body: { error: { message: "blocked by policy" } } }) });
 	t.after(() => up.close());
 	surge.reset();
@@ -144,8 +145,7 @@ test("generateImage：只有默认参数被拒才重试；预设自带的参数�
 	await assert.rejects(generateImage({ ...soft, key: "bad" }, "p", { timeout: 5 }), /上游返回 401：bad key/);
 	assert.equal(up.requests.length, 2, "401 不是参数的问题，不重试");
 	await assert.rejects(generateImage(soft, "p", { timeout: 5 }), /上游返回 400：blocked by policy/);
-	assert.equal(up.requests.length, 4, "400 重试了一次，还是失败就报出来");
-	assert.ok(!("output_format" in up.requests[3].body));
+	assert.equal(up.requests.length, 3, "未指明可选参数的错误不重新提交");
 });
 
 test("generateImage：Google 地址发原生的 :generateContent（不是 /images/generations），从 inlineData 取出图片字节", async t => {
@@ -269,16 +269,15 @@ test("inspectImage：给出格式和尺寸；太大、认不出格式时抛出�
 	assert.equal(surge.store.has("SiriLLM"), false);
 });
 
-test("generateImage：生成和下载被断开都会重发一次；下载只能用生成剩下的时间", async t => {
+test("generateImage：生成只提交一次，下载被断开可重发一次；下载只能用生成剩下的时间", async t => {
 	const png = fakePng(64, 64);
-	const posted = stubHttp(t, "post", (_, callback, count) => {
-		if (count === 1) return callback("Read stream EOF");
+	const posted = stubHttp(t, "post", (_, callback) => {
 		setTimeout(() => callback(null, { status: 200, headers: { "content-type": "application/json" } }, JSON.stringify({ data: [{ url: `https://${IMAGE_HOST}/a.png` }] })), 1100);
 	});
 	const got = stubHttp(t, "get", (_, callback, count) => (count === 1 ? callback("Read stream EOF") : callback(null, { status: 200, headers: { "content-type": "image/png" } }, png)));
 	const bytes = await generateImage(imageCfg("https://example.com/v1"), "p", { timeout: 30 });
 	assert.deepEqual([...bytes], [...png]);
-	assert.equal(posted.length, 2);
+	assert.equal(posted.length, 1);
 	assert.equal(got.length, 2);
 	assert.ok(got[0].timeout >= 25 && got[0].timeout <= 28, `下载的时间要扣掉生成用掉的 1.1 秒：${got[0].timeout}`);
 	assert.ok(got[1].timeout <= got[0].timeout, "重发下载用的是下载剩下的时间");
@@ -310,7 +309,7 @@ test("sourceImages：只取最近一条带照片的消息且上限 4 张", () =>
 	);
 	assert.deepEqual(sourceImages([{ role: "user", parts: [{ type: "text", text: "没图" }] }]), []);
 
-	// 本地生成图引用（image_ref）：按 id 从本地存储读回；已被淘汰的引用跳过并继续往前找
+	// 本地生成图引用（image_ref）：按 id 从本地存储读回；引用失效不可发送更早的照片
 	surge.reset();
 	const published = publishImage(fakeJpeg(320, 240));
 	assert.match(published.id, /^[0-9a-f]{32}$/);
@@ -329,7 +328,8 @@ test("sourceImages：只取最近一条带照片的消息且上限 4 张", () =>
 		{ role: "user", parts: [img(9), { type: "text", text: "原始照" }] },
 		{ role: "assistant", parts: [{ type: "text", text: "过期图" }, { type: "image_ref", id: "00000000000000000000000000000000", mime: "image/jpeg" }] },
 	];
-	assert.deepEqual(sourceImages(evicted), [{ mime: "image/jpeg", data: "DATA9" }]);
+	assert.deepEqual(sourceImages(evicted), []);
+	assert.deepEqual(sourceImages([evicted[0], { role: "user", parts: [{ type: "text", text: IMAGE_GONE }] }]), []);
 });
 
 test("buildImageRequest（改图）：Gemini 带 inlineData，OpenAI / Grok 走 JSON 版 /images/edits，普通中转直接报错", () => {
@@ -407,4 +407,22 @@ test("generateImage（改图）：默认参数被拒、去掉重试时，原图�
 		[[{ image_url: "data:image/jpeg;base64,QUJD" }], [{ image_url: "data:image/jpeg;base64,QUJD" }]],
 	);
 	assert.ok("output_format" in sent[0].body && !("output_format" in sent[1].body));
+});
+
+test("生成请求断线或返回 503 时只提交一次", async t => {
+	const calls = stubHttp(t, "post", (_, callback, count) => {
+		if (count === 1) return callback("Read stream EOF");
+		callback(null, { status: 503, headers: {} }, "busy");
+	});
+	const draw = () => generateImage(imageCfg("https://example.com/v1"), "p", { timeout: 30 });
+	await assert.rejects(draw(), /绘图结果未确认/);
+	assert.equal(calls.length, 1);
+	await assert.rejects(draw(), /503/);
+	assert.equal(calls.length, 2);
+});
+
+test("Google 403：保留结构化原因，不附带错误详情里的项目和凭据", () => {
+	const detail = { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_SERVICE_BLOCKED", metadata: { consumer: "fixture-project" } };
+	const body = JSON.stringify({ error: { message: "blocked", details: [detail] } });
+	assert.throws(() => parseImageResponse(403, body), { message: "上游返回 403：API_KEY_SERVICE_BLOCKED · blocked" });
 });

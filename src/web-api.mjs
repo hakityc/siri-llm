@@ -15,7 +15,7 @@ import { imageRequestPolicy, stashProxyGroups } from "./platform.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, VERTEX_IMAGE_PROVIDER, resolveImageProviderName, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
-import { readState, recordTest, resetStats } from "./state.mjs";
+import { currentTest, readState, recordTest, resetStats } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
 import { isGeminiURL } from "./urls.mjs";
@@ -121,7 +121,7 @@ export function buildView() {
 	}
 
 	const balance = cfg.ok ? cachedBalance(cfg) : undefined;
-	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : null;
+	const test = currentTest(state, cfg);
 	const records = Array.isArray(state.history) ? state.history : [];
 	const finished = records.filter(entry => entry.ok === true && typeof entry.ms === "number");
 	const total = (state.ok ?? 0) + (state.fail ?? 0);
@@ -271,6 +271,9 @@ async function draw({ values, prompt }) {
 	} catch (error) {
 		const message = failureText(error);
 		const hint = /user location is not supported/i.test(message) ? "Google 判定请求地区不受支持，请检查绘图代理策略。"
+			: message.includes("API_KEY_SERVICE_BLOCKED") ? "请核对密钥所属项目、API 限制和服务启用状态。"
+			: message.includes("SERVICE_DISABLED") ? "请在请求对应的项目启用所需 API。"
+			: error.status === 403 ? "请检查密钥的服务限制以及绑定的服务账号在目标项目的权限。"
 			: error.status === 402 ? "请检查此密钥所属项目的结算与预付余额。"
 			: error.status === 429 ? "请检查此项目的绘图模型配额和付费层级。" : "";
 		return { ok: false, ...base, ms: Date.now() - started, error: message, ...(hint && { hint }) };

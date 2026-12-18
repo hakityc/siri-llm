@@ -8,7 +8,7 @@ import { TIMEOUT, defaultSystemPrompt, resolveConfig } from "../src/config.mjs";
 import { isEnabled } from "../src/features.mjs";
 import { MAX_IMAGE_BYTES } from "../src/image.mjs";
 import { loadArgs, readSettings } from "../src/settings.mjs";
-import { readState } from "../src/state.mjs";
+import { readState, testConfigId } from "../src/state.mjs";
 import { ACTION_NAMES, ApiError, buildView, handleApi } from "../src/web-api.mjs";
 import { argString, fakePng, reply, startFakeProvider, startUpstream } from "./helpers.mjs";
 
@@ -120,7 +120,7 @@ test("state：绘图配置的问题单独说明，不受对话配置是否完整
 test("state：状态里有最近一次测试的说明，和 Surge 面板用同一套写法；只对当时测的服务商和模型有效", async () => {
 	fresh({ Provider: "relay", RelayURL: "http://127.0.0.1:1/v1", RelayModel: "m" });
 	const T = new Date("2026-11-05T03:12:00").getTime();
-	surge.store.set("SiriLLM", JSON.stringify({ ok: 3, fail: 1, test: { ok: false, t: T, ms: 800, provider: "relay", model: "m", error: "超时" } }));
+	surge.store.set("SiriLLM", JSON.stringify({ ok: 3, fail: 1, test: { configId: testConfigId(resolveConfig(loadArgs())), ok: false, t: T, ms: 800, provider: "relay", model: "m", error: "超时" } }));
 	const { status } = await api("state");
 	assert.equal(status.test, "失败 · 11-05 03:12 · 0.8 秒 · 超时");
 	assert.equal(status.testOk, false);
@@ -231,6 +231,11 @@ test("test：用草稿里的设置问一句，不保存；带上系统提示词�
 	assert.match(status.test, /^成功 · \d\d-\d\d \d\d:\d\d · \d+\.\d 秒$/);
 	assert.equal(status.testOk, true);
 	assert.ok(!JSON.stringify(readState()).includes("你好，我是测试里的模型"), "模型的回答不存进状态");
+	assert.ok(!JSON.stringify(readState()).includes("draft-key"));
+	for (const changed of [{ RelayKey: "other-key" }, { Policy: "其他策略" }, { RelayURL: "https://other.example/v1" }]) {
+		assert.equal((await api("save", { set: changed })).status.testOk, null);
+		await api("save", { set: draft, remove: ["Policy"] });
+	}
 });
 
 test("test：不写问题就问「只回复：pong」；问题太长会截断；只有空白也当没写", async t => {

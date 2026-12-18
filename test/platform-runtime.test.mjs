@@ -398,6 +398,14 @@ test("Stash 本地覆写：Vertex AI 使用 Cloud 项目和 Google 代理，手�
 	assert.equal(draw.headers["x-goog-api-key"], "fixture-vertex-key");
 	assert.equal(decodeURI(draw.headers["x-stash-selected-proxy"]), google);
 	assert.match(panel.section("绘图").querySelector(".meta").textContent, /策略 🇯🇵 Google 服务/);
+	const original = stash.globals.$stash;
+	for (const api of [undefined, { selectGroupDetails: async () => ({ groups: { "其他": [] } }) }]) {
+		stash.globals.$stash = api;
+		panel.button("画一张试试").click();
+		await panel.settle();
+		assert.equal(decodeURI(up.requests.at(-1).headers["x-stash-selected-proxy"]), "对话策略");
+	}
+	stash.globals.$stash = original;
 	panel.button("策略组").click();
 	await panel.settle();
 	panel.button("自选代理").click();

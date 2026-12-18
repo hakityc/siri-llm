@@ -1449,3 +1449,12 @@ test("联网搜索（Claude）和画图并存：管理员关了联网搜索（40
 		[["generate_image", "web_search_20250305"], ["generate_image"]],
 	);
 });
+
+test("指定改图却没有可用参考图时提示重新上传，不发生成请求", async t => {
+	const up = await startFakeProvider({ chat: () => ({ body: toolCall({ prompt: "edit", use_input_images: true }) }) });
+	t.after(() => up.close());
+	surge.reset();
+	const { json } = await trigger({ body: ask("给上一张图加墨镜"), args: drawArgs(up) });
+	assert.match(json.content, /重新附上图片/);
+	assert.equal(up.requests.length, 1);
+});

@@ -118,3 +118,12 @@ test("账号信息脚本和 Surge 面板脚本也读合并后的配置", async (
 	await runPanel();
 	assert.match(surge.done[1].content, /对话 {2}中转 · panel-model/);
 });
+
+test("写入失败或回读不一致时保存报错，不泄露配置值", t => {
+	surge.reset();
+	const write = t.mock.method(globalThis.$persistentStore, "write", () => false);
+	for (const success of [false, true]) {
+		write.mock.mockImplementation(() => success);
+		assert.throws(() => saveSettings({ set: { VertexKey: "private-fixture" } }), /^Error: 设置写入失败，请检查本地存储后重试。$/);
+	}
+});
