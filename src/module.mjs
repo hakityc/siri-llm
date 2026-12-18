@@ -167,8 +167,8 @@ const STASH_MODEL_ARGUMENTS = [
 	{
 		name: "ImageProvider",
 		value: "off",
-		options: ["off", "gemini", "grok", "openai", "relay"],
-		desc: ["绘图服务商", "├ off: 关闭", "├ gemini: Gemini（Google）", "├ grok: Grok（xAI）", "├ openai: ChatGPT（OpenAI）", "└ relay: 中转", STASH_MODEL_NOTE],
+		options: ["off", "gemini", "vertex", "grok", "openai", "relay"],
+		desc: ["绘图服务商", "├ off: 关闭", "├ gemini: Gemini（Google）", "├ vertex: Google Cloud（Vertex AI）", "├ grok: Grok（xAI）", "├ openai: ChatGPT（OpenAI）", "└ relay: 中转", STASH_MODEL_NOTE],
 	},
 	{ name: "ImageModel", value: "", desc: ["绘图模型", `留空使用默认模型。Gemini 用 Nano Banana 3。${STASH_MODEL_NOTE}`] },
 ];

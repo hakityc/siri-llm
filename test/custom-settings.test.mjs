@@ -97,7 +97,7 @@ test("resolveImageConfig：Claude 格式和 Azure 的不能画图；没填 Image
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i", ...draft({ URL: "" }) }).error, /我的中转 的地址没填/);
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i" }).error, /画图用的自定义服务商找不到了/);
 	assert.match(resolveImageConfig({ ImageProvider: "nope" }).error, /ImageProvider 填得不对（nope）。可以填：grok、openai、gemini、relay/);
-	assert.deepEqual(IMAGE_PROVIDERS, ["grok", "openai", "gemini", "relay"], "内置的能画图的几家没变");
+	assert.deepEqual(IMAGE_PROVIDERS, ["grok", "openai", "gemini", "relay", "vertex"]);
 });
 
 // ---------- 设置的校验规则 ----------
@@ -155,7 +155,7 @@ test("Provider / ImageProvider 认 custom:<编号>（规范成小写）；不认
 	assert.deepEqual(check("Provider", "custom:"), { error: "不认识的服务商：custom:" });
 	assert.deepEqual(check("ImageProvider", "custom:ab12cd"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("ImageProvider", "relay"), { value: "relay" });
-	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持：grok、openai、gemini、relay，或者 OpenAI 兼容格式的自定义服务商/);
+	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持：grok、openai、gemini、relay、vertex，或者 OpenAI 兼容格式的自定义服务商/);
 	assert.deepEqual(check(C("Nope"), "x"), { error: `不认识的设置项：${C("Nope")}` });
 	assert.deepEqual(check("Custom_AB12CD_Name", "x"), { error: "不认识的设置项：Custom_AB12CD_Name" });
 	assert.equal(isSettingName("Provider"), true);

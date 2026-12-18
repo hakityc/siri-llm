@@ -11,7 +11,8 @@ import { generateImage, inspectImage } from "./image.mjs";
 import { failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
-import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName } from "./providers.mjs";
+import { imageRequestPolicy, stashProxyGroups } from "./platform.mjs";
+import { DEFAULT_PROVIDER, PROVIDERS, VERTEX_IMAGE_PROVIDER, resolveImageProviderName, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
 import { readState, recordTest, resetStats } from "./state.mjs";
@@ -52,7 +53,7 @@ const plain = text => text.replace(/\uff08[A-Za-z]+\uff09/g, "");
 /** 每个参数的默认值（来自模块参数表） */
 const DEFAULTS = Object.fromEntries(ARGUMENTS.map(({ name, value }) => [name, value]));
 /** 存密钥的那些参数：值不会出现在任何响应里 */
-const SECRET_NAMES = new Set(["GeminiImageKey", ...Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`)]);
+const SECRET_NAMES = new Set(["GeminiImageKey", "VertexKey", ...Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`)]);
 
 /**
  * 给前端用的服务商清单。
@@ -98,7 +99,9 @@ export function buildView() {
 	}
 	// 别名和大小写规范成面板里下拉选项的写法
 	values.Provider = resolveProviderName(args.Provider || DEFAULT_PROVIDER) ?? values.Provider;
-	values.ImageProvider = resolveProviderName(args.ImageProvider ?? "") ?? values.ImageProvider;
+	values.ImageProvider = resolveImageProviderName(args.ImageProvider ?? "") ?? values.ImageProvider;
+	values.VertexProject = args.VertexProject ?? "";
+	values.ImagePolicy = args.ImagePolicy ?? "";
 	const format = String(values.RelayFormat ?? "").toLowerCase();
 	values.RelayFormat = format === "claude" ? "anthropic" : format || "openai";
 	// 开关统一成 1 / 0（接管项没填、填空都是打开；联网搜索只有填 1 才是打开）
@@ -137,6 +140,7 @@ export function buildView() {
 		secrets,
 		saved: Object.keys(readSettings()),
 		providers: describeProviders(),
+		vertexImageProvider: VERTEX_IMAGE_PROVIDER,
 		builtin: { plain: defaultSystemPrompt(false), draw: defaultSystemPrompt(true), compose: DEFAULT_COMPOSE_PROMPT, vision: DEFAULT_VISION_PROMPT },
 		limits: { timeout: TIMEOUT, custom: MAX_CUSTOM },
 		defaults: { userAgent: USER_AGENT },
@@ -183,8 +187,8 @@ function withPlaceholderModels(args) {
 	if (customId) {
 		if (!args[customName(customId, "Model")]) patch[customName(customId, "Model")] = "-";
 	} else if (chat && !PROVIDERS[chat].model && !args[`${PROVIDERS[chat].arg}Model`]) patch[`${PROVIDERS[chat].arg}Model`] = "-";
-	const image = resolveProviderName(args.ImageProvider ?? "");
-	const imageDefault = image && !parseProviderId(image) ? PROVIDERS[image].image?.model : "";
+	const image = resolveImageProviderName(args.ImageProvider ?? "");
+	const imageDefault = image === "vertex" ? VERTEX_IMAGE_PROVIDER.image.model : PROVIDERS[image]?.image?.model;
 	if (image && !imageDefault && !args.ImageModel) patch.ImageModel = "-";
 	return { ...args, ...patch };
 }
@@ -226,11 +230,12 @@ async function models({ values, target }) {
 	const args = withPlaceholderModels(draftArgs(values));
 	let source;
 	if (target === "image") {
+		if (resolveImageProviderName(args.ImageProvider ?? "") === "vertex") return { ok: true, models: [VERTEX_IMAGE_PROVIDER.image.model], hidden: [] };
 		const image = resolveImageConfig(args);
 		if (!image) return { ok: false, error: "还没有选绘图的服务商。" };
 		if (!image.ok) return { ok: false, error: plain(image.error) };
 		// Google 地址走原生 Gemini 模型列表，其余画图接口走 OpenAI 风格
-		source = { ...image, format: isGeminiURL(image.baseURL) ? "gemini" : "openai", ...(args.Policy && { policy: args.Policy }) };
+		source = { ...image, format: isGeminiURL(image.baseURL) ? "gemini" : "openai", policy: image.policy || args.Policy };
 	} else {
 		source = resolveConfig(args);
 		if (!source.ok) return { ok: false, error: plain(source.error) };
@@ -256,14 +261,19 @@ async function draw({ values, prompt }) {
 	if (!image.ok) return { ok: false, error: plain(image.error) };
 	const text = (typeof prompt === "string" ? prompt.trim().slice(0, 2000) : "") || DRAW_PROMPT;
 	const started = Date.now();
-	const base = { label: image.label, model: image.model };
+	const policy = await imageRequestPolicy(image, args.Policy);
+	const base = { label: image.label, model: image.model, ...(policy && { policy }) };
 	try {
-		const bytes = await generateImage(image, text, { timeout: WAIT.draw, ...(args.Policy && { policy: args.Policy }) });
+		const bytes = await generateImage(image, text, { timeout: WAIT.draw, policy });
 		// 和 Siri 里画图走同样的检查，面板上能看到的才是真正能用的
 		const info = inspectImage(bytes);
 		return { ok: true, ...base, ms: Date.now() - started, mime: info.mime, width: info.width, height: info.height, size: bytes.length, b64: bytesToBase64(bytes) };
 	} catch (error) {
-		return { ok: false, ...base, ms: Date.now() - started, error: failureText(error) };
+		const message = failureText(error);
+		const hint = /user location is not supported/i.test(message) ? "Google 判定请求地区不受支持，请检查绘图代理策略。"
+			: error.status === 402 ? "请检查此密钥所属项目的结算与预付余额。"
+			: error.status === 429 ? "请检查此项目的绘图模型配额和付费层级。" : "";
+		return { ok: false, ...base, ms: Date.now() - started, error: message, ...(hint && { hint }) };
 	}
 }
 
@@ -284,6 +294,7 @@ const ACTIONS = {
 	test,
 	models,
 	draw,
+	"image-proxies": async () => ({ ok: true, groups: await stashProxyGroups() }),
 	balance,
 	/** 清掉面板里保存的设置，改回用模块参数（自定义服务商没有模块参数可退，保留） */
 	reset: () => {

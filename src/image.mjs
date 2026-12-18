@@ -4,7 +4,7 @@ import { IMAGE_HOST, IMAGE_PATH, USER_AGENT } from "./constants.mjs";
 import { headerOf } from "./headers.mjs";
 import { UpstreamError, apiRoot, endpoint, errorMessage, failureText, fetchWithRetry, mergeHeaders, notJsonError } from "./llm.mjs";
 import { CHUNK_CHARS, MAX_CHUNKS, loadImage, saveImage } from "./state.mjs";
-import { GEMINI_ROOT, isGeminiURL, isOpenAIURL, isXAIURL } from "./urls.mjs";
+import { GEMINI_ROOT, VERTEX_ROOT, isGeminiURL, isOpenAIURL, isXAIURL } from "./urls.mjs";
 
 /** 图片原文件的大小上限：最多 MAX_CHUNKS 块，每块 CHUNK_CHARS 个 base64 字符（3 字节变 4 个字符） */
 export const MAX_IMAGE_BYTES = (MAX_CHUNKS * CHUNK_CHARS * 3) / 4;
@@ -38,7 +38,7 @@ export function sourceImages(messages) {
 }
 
 /** 这个绘图服务商能不能基于原图改图（Gemini、ChatGPT、Grok 的官方地址），要和 buildImageRequest 里的分支一致 */
-export const canEditImages = ({ baseURL }) => isGeminiURL(baseURL) || isOpenAIURL(baseURL) || isXAIURL(baseURL);
+export const canEditImages = ({ baseURL, provider }) => provider === "vertex" || isGeminiURL(baseURL) || isOpenAIURL(baseURL) || isXAIURL(baseURL);
 
 /** 让对话模型决定「要不要画图/改图、怎么画」的工具。模型调用它，脚本再去请求画图或改图接口 */
 export const IMAGE_TOOL = {
@@ -67,10 +67,12 @@ export const IMAGE_TOOL = {
  */
 export function buildImageRequest(image, prompt, images = []) {
 	const headers = { "Content-Type": "application/json", Accept: "application/json", "User-Agent": image.userAgent || USER_AGENT };
-	if (isGeminiURL(image.baseURL)) {
+	if (image.provider === "vertex" || isGeminiURL(image.baseURL)) {
 		const parts = [...images.map(({ mime, data }) => ({ inlineData: { mimeType: mime, data } })), { text: prompt }];
+		const model = encodeURIComponent(image.model.replace(/^models\//, ""));
+		const root = image.provider === "vertex" ? `${VERTEX_ROOT}/projects/${encodeURIComponent(image.project)}/locations/global/publishers/google` : GEMINI_ROOT;
 		return {
-			url: `${GEMINI_ROOT}/models/${encodeURIComponent(image.model.replace(/^models\//, ""))}:generateContent`,
+			url: `${root}/models/${model}:generateContent`,
 			headers: mergeHeaders({ ...headers, ...(image.key && { "x-goog-api-key": image.key }) }, image.headers),
 			body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseModalities: ["IMAGE"], ...image.extra } }),
 		};
@@ -210,7 +212,7 @@ export async function generateImage(image, prompt, options = {}) {
 		result = await requestImage(image, prompt, { timeout, policy, images });
 	} catch (error) {
 		const optional = (image.optionalExtra ?? []).filter(key => key in image.extra);
-		if (optional.length === 0 || ![400, 422].includes(error.status)) throw error;
+		if (optional.length === 0 || ![400, 422].includes(error.status) || /user location is not supported/i.test(error.message)) throw error;
 		const extra = Object.fromEntries(Object.entries(image.extra).filter(([key]) => !optional.includes(key)));
 		result = await requestImage({ ...image, extra }, prompt, { timeout: Math.max(1, secondsLeft(started, timeout)), policy, images });
 	}

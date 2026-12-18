@@ -316,7 +316,7 @@ test("normalizeRelayURL、TIMEOUT、IMAGE_PROVIDERS：设置面板的校验规�
 	assert.equal(normalizeRelayURL("https://a.com/v1/"), "https://a.com/v1");
 	assert.equal(normalizeRelayURL("a.com"), "");
 	assert.deepEqual(TIMEOUT, { default: 60, min: 10, max: 110 });
-	assert.deepEqual(IMAGE_PROVIDERS, ["grok", "openai", "gemini", "relay"]);
+	assert.deepEqual(IMAGE_PROVIDERS, ["grok", "openai", "gemini", "relay", "vertex"]);
 });
 
 test("创作提示词：不填用内置的，填了用填的；和对话的系统提示词互不影响", () => {

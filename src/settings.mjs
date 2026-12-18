@@ -2,7 +2,7 @@ import { parseArgument } from "./config.mjs";
 import { STASH_LOCAL_ARGUMENT } from "./constants.mjs";
 import { parseCustomName, parseIds } from "./custom.mjs";
 import { Storage } from "./deps.mjs";
-import { PROVIDERS, resolveProviderName } from "./providers.mjs";
+import { PROVIDERS, resolveImageProviderName, resolveProviderName } from "./providers.mjs";
 
 /**
  * 设置面板里保存的设置。键名和模块参数同名，值都是文字。
@@ -34,7 +34,7 @@ export function loadArgs() {
 	const provider = resolveProviderName(args.Provider ?? "");
 	if (provider && PROVIDERS[provider] && args.LocalChatModel) args[`${PROVIDERS[provider].arg}Model`] = args.LocalChatModel;
 	if (args.ImageProvider === "off") args.ImageProvider = "";
-	if (Object.hasOwn(saved, "ImageProvider") && resolveProviderName(saved.ImageProvider) !== resolveProviderName(args.ImageProvider ?? "")) {
+	if (Object.hasOwn(saved, "ImageProvider") && resolveImageProviderName(saved.ImageProvider) !== resolveImageProviderName(args.ImageProvider ?? "")) {
 		delete args.ImageModel;
 	}
 	return { ...args, ...saved, LocalOverride: "1" };

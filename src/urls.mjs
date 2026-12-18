@@ -8,6 +8,9 @@ export const DEFAULT_AZURE_VERSION = "2024-10-21";
 /** Gemini 原生接口的地址前缀（画图用 :generateContent） */
 export const GEMINI_ROOT = "https://generativelanguage.googleapis.com/v1beta";
 
+export const VERTEX_ROOT = "https://aiplatform.googleapis.com/v1";
+export const isVertexProject = value => /^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,20})$/.test(value);
+
 const isHost = host => {
 	const pattern = new RegExp(`^https://${host.replaceAll(".", "\\.")}(?:[/:?#]|$)`, "i");
 	return url => pattern.test(url.trim());

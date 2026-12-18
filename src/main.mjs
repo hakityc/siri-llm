@@ -7,7 +7,7 @@ import { IMAGE_TOOL, canEditImages, generateImage, publishImage, sourceImages } 
 import { callModel, imageRejected, toolsRejected } from "./llm.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { notify } from "./notify.mjs";
-import { APP, FIX_HINT, PARAMS } from "./platform.mjs";
+import { APP, FIX_HINT, PARAMS, imageRequestPolicy } from "./platform.mjs";
 import { recallConversation, rememberConversation } from "./session.mjs";
 import { loadArgs } from "./settings.mjs";
 import { IMAGE_GONE, SIRI_VISION_MODEL_ID, buildComposeBody, buildSiriBody, buildSiriImageBody, deriveSummary, describeShape, detectRequest, newSessionId, parseSiriRequest, sessionIdOf, stripImages, userText } from "./siri.mjs";
@@ -108,7 +108,8 @@ async function drawImage(cfg, messages, call, replyText, left) {
 	if (images.length) log.info(`改图：附带原图 ${images.length} 张`);
 	try {
 		// 发出请求后即释放本地引用，避免旧图 base64 与新图解码/落盘重叠占满代理扩展内存
-		const pending = generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy, images });
+		const policy = await imageRequestPolicy(cfg.image, cfg.policy);
+		const pending = generateImage(cfg.image, prompt, { timeout: left(), policy, images });
 		images = null;
 		const bytes = await pending;
 		return { ok: true, kind: "image", text: caption, image: { ...publishImage(bytes), prompt } };

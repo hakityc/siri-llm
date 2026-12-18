@@ -105,6 +105,10 @@ export const PROVIDERS = {
 /** 没填 Provider 时用哪一家 */
 export const DEFAULT_PROVIDER = "grok";
 
+export const VERTEX_IMAGE_PROVIDER = { id: "vertex", label: "Google Cloud（Vertex AI）", arg: "Vertex", image: { model: "gemini-nano-banana-3" } };
+
+export const resolveImageProviderName = value => value.trim().toLowerCase() === VERTEX_IMAGE_PROVIDER.id ? VERTEX_IMAGE_PROVIDER.id : resolveProviderName(value);
+
 /** 常见的别名 */
 const ALIASES = { xai: "grok", anthropic: "claude", gpt: "openai", chatgpt: "openai", google: "gemini", custom: "relay", 中转: "relay" };
 

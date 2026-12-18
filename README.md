@@ -23,6 +23,10 @@
 
 点首页「Siri 大模型」磁贴进入「模型」，再点「绘图设置」。选择 Gemini，可填仅用于绘图的 AI Studio 密钥，留空沿用原 Gemini 密钥。用赠金时，选与该赠金结算账号关联的 AI Studio 项目。点「画一张试试」确认后保存，原对话服务商和密钥可以继续使用。
 
+还可以选择「Google Cloud（Vertex AI）」，填写 Cloud 项目 ID 和绑定该项目服务账号的 [Cloud API 密钥](https://docs.cloud.google.com/gemini/platform/models/start/api-keys?usertype=standard)。默认使用 Nano Banana 3 和 Google Cloud 的全局接口。
+
+在「绘图代理策略」可选择 Stash 的现有策略组，也可手填组名。Vertex AI 默认匹配「Google 服务」「谷歌服务」「Google」或「Gemini」策略组。绘图策略只用于试画、Siri 绘图和绘图模型列表，对话按原配置运行。
+
 ```sh
 npm ci
 npm run build:stash

@@ -6,6 +6,28 @@ export const APP = ["Loon", "Stash", "Quantumult X", "Shadowrocket"].includes($a
 /** 配置存放的地方：Surge 是模块参数，Loon 是插件参数，Stash 是覆写参数，Quantumult X 和 Shadowrocket 没有参数，只有设置面板 */
 export const PARAMS = { Surge: "模块参数", Loon: "插件参数", Stash: "覆写参数" }[APP] ?? "设置面板";
 
+export async function stashProxyGroups() {
+	const stash = globalThis.$stash;
+	if (APP !== "Stash" || typeof stash?.selectGroupDetails !== "function") return null;
+	try {
+		const { groups } = await stash.selectGroupDetails();
+		return groups ? Object.keys(groups) : null;
+	} catch {
+		return null;
+	}
+}
+
+export async function imageRequestPolicy(image, fallback) {
+	if (image.policy) return image.policy;
+	if (APP !== "Stash" || image.provider !== "vertex") return fallback;
+	const groups = await stashProxyGroups();
+	if (!groups) return "Google 服务";
+	const normalized = new Map(groups.map(name => [name.toLowerCase().replace(/[\s\p{P}\p{S}\p{M}]/gu, ""), name]));
+	for (const name of ["google服务", "谷歌服务", "google", "gemini"]) {
+		if (normalized.has(name)) return normalized.get(name);
+	}
+}
+
 /** 缺配置时告诉用户去哪里补（Stash 5.0 以前没有覆写参数，所以也提设置面板） */
 export const FIX_HINT =
 	{

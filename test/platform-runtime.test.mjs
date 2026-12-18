@@ -373,6 +373,44 @@ test("Stash 本地覆写：Gemini 绘图使用独立密钥，保留旧密钥和�
 	assert.equal(up.requests.filter(request => request.url.endsWith(":generateContent")).at(-1).headers["x-goog-api-key"], key);
 });
 
+test("Stash 本地覆写：Vertex AI 使用 Cloud 项目和 Google 代理，手动换绘图策略不影响 Siri 对话", async t => {
+	const png = fakePng(160, 120, 200);
+	const data = bytesToBase64(png);
+	const up = await startUpstream((req, res) => reply(res, req.url.endsWith("/chat/completions")
+		? toolCall({ prompt: "山谷", caption: "山谷" })
+		: { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data } }] } }] }));
+	t.after(() => up.close());
+	const stash = createStash();
+	const google = "🇯🇵 Google 服务";
+	stash.globals.$stash = { selectGroupDetails: async () => ({ groups: { [google]: ["jp"], "自选代理": ["jp"], "对话策略": ["direct"] } }) };
+	stash.route = url => url.replace("https://aiplatform.googleapis.com", up.url).replace("https://api.deepseek.com", up.url);
+	saveSettings(stash, { Provider: "deepseek", DeepSeekKey: "fixture-chat-key", Policy: "对话策略", ImageProvider: "vertex", VertexProject: "sample-project-123", VertexKey: "fixture-vertex-key" });
+	const argument = STASH_LOCAL_ARGUMENT + "{}";
+	const panel = await openStashPanel(stash, argument);
+	assert.ok(!panel.select("对话模型", "服务商").children.some(option => option.value === "vertex"));
+	assert.equal(panel.select("绘图", "服务商").value, "vertex");
+	assert.equal(panel.input("绘图", "项目 ID").value, "sample-project-123");
+	assert.ok(!panel.dump().includes("fixture-vertex-key"));
+	panel.button("画一张试试").click();
+	await panel.settle();
+	const draw = up.requests.find(request => request.url.endsWith(":generateContent"));
+	assert.equal(draw.url, "/v1/projects/sample-project-123/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent");
+	assert.equal(draw.headers["x-goog-api-key"], "fixture-vertex-key");
+	assert.equal(decodeURI(draw.headers["x-stash-selected-proxy"]), google);
+	assert.match(panel.section("绘图").querySelector(".meta").textContent, /策略 🇯🇵 Google 服务/);
+	panel.button("策略组").click();
+	await panel.settle();
+	panel.button("自选代理").click();
+	panel.button("保存").click();
+	await panel.settle();
+	const result = await run(stash, "SiriLLM.request.js", { body: JSON.stringify(siriBody([{ type: "text", text: "帮我画一幅山谷" }])), argument });
+	assert.ok(parseFrames(result.response.body).some(frame => frame.event.endsWith("images[].added")));
+	const chat = up.requests.find(request => request.url.endsWith("/chat/completions"));
+	assert.equal(decodeURI(chat.headers["x-stash-selected-proxy"]), "对话策略");
+	assert.equal(chat.headers.authorization, "Bearer fixture-chat-key");
+	assert.equal(decodeURI(up.requests.at(-1).headers["x-stash-selected-proxy"]), "自选代理");
+});
+
 test("Stash：首页磁贴拿到的是 title / content / backgroundColor / icon（没有 Surge 的 style），颜色和图标跟着状态", async () => {
 	const stash = createStash();
 	const broken = await run(stash, "SiriLLM.panel.js", {});

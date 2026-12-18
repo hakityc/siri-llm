@@ -147,7 +147,8 @@ export function client(boot) {
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
 	const savedProvider = () => pickProvider(saved, "Provider") || view.providers[0];
-	const imageProvider = () => providers(val).find(item => item.id === val("ImageProvider")) || null;
+	const imageProviders = () => [...providers(val).filter(item => item.image), ...(view.vertexImageProvider ? [view.vertexImageProvider] : [])];
+	const imageProvider = () => imageProviders().find(item => item.id === val("ImageProvider")) || null;
 	const keyName = item => item.arg + "Key";
 	const modelName = item => item.arg + "Model";
 	/** 密钥可以不填：自己搭的中转、自定义服务商 */
@@ -486,7 +487,8 @@ export function client(boot) {
 	/** 下拉框里要有的选项：内置的和自定义的；当前值指着一份已经删掉的自定义服务商时，补一项「已删除」，免得显示成一串编号 */
 	const providerOptions = (name, first) => {
 		const raw = val(name);
-		const options = [...first, ...providers(val).filter(entry => name !== "ImageProvider" || entry.image).map(entry => ({ value: entry.id, label: entry.label }))];
+		const entries = name === "ImageProvider" ? imageProviders() : providers(val);
+		const options = [...first, ...entries.map(entry => ({ value: entry.id, label: entry.label }))];
 		if (raw.startsWith("custom:") && !options.some(option => option.value === raw)) options.push({ value: raw, label: "（已删除，请重选）" });
 		return options;
 	};
@@ -642,6 +644,7 @@ export function client(boot) {
 	const imageCard = () => {
 		const item = imageProvider();
 		const chat = provider();
+		const vertex = item?.id === "vertex";
 		const separateGeminiKey = localOverride && item?.id === "gemini";
 		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: () => {
 			if (localOverride) {
@@ -656,23 +659,32 @@ export function client(boot) {
 			const thinking = thinkingSlotRow("image", "ImageThinkingLevel", imgModel);
 			rows.push(textRow({ title: "模型", name: "ImageModel", placeholder: item.image.model || "必填", after: linkButton("选择", () => pickModel("image")), onedit: thinking.refresh }));
 			rows.push(thinking.slot);
-			if (separateGeminiKey) {
+			if (vertex) {
+				rows.push(textRow({ title: "项目 ID", name: "VertexProject", placeholder: "Google Cloud 项目 ID" }));
+				rows.push(secretRow("Cloud API 密钥", item), clearKeyRow(item, "image"));
+			} else if (separateGeminiKey) {
 				rows.push(
 					secretRow("Gemini 绘图密钥", item, "GeminiImageKey", "留空使用原 Gemini 密钥"),
 					clearKeyRow(item, "image", "GeminiImageKey"),
 				);
 			} else if (item.id !== chat.id) rows.push(secretRow("密钥", item), clearKeyRow(item, "image"));
+			if (localOverride || vertex) rows.push(textRow({
+				title: "绘图代理策略",
+				name: "ImagePolicy",
+				placeholder: vertex && tool === "Stash" ? "自动匹配 Google 服务" : "沿用通用策略",
+				after: tool === "Stash" ? linkButton("策略组", pickImageProxy) : null,
+			}));
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
 			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
 			else if (ui.drawResult) {
 				const result = ui.drawResult;
-				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
-				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
+				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.policy ? "策略 " + result.policy : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
+				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : [result.hint, result.error].filter(Boolean).join("\n"), image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
 		}
 		const same = item && item.id === chat.id && !separateGeminiKey ? "和对话用的是同一把密钥。\n" : "";
-		const billing = separateGeminiKey ? "使用 Google Cloud 赠金时，填写关联该结算账号的 AI Studio 项目密钥。\n" : "";
+		const billing = vertex ? "填写 Google Cloud 项目 ID 和该项目绑定服务账号的 Cloud API 密钥。\n" : separateGeminiKey ? "使用 Google Cloud 赠金时，填写关联该结算账号的 AI Studio 项目密钥。\n" : "";
 		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题照常联网。\n" : "";
 		const empty = localOverride ? "选择绘图服务商后，可在这里试画一张。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。";
 		return group("绘图", rows, item ? billing + searching + same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : empty);
@@ -1136,6 +1148,29 @@ export function client(boot) {
 		layer.querySelector(".sheet-mask")?.remove();
 		layer.append(mask);
 		return body;
+	}
+
+	async function pickImageProxy() {
+		const sheet = { target: "image-proxies" };
+		ui.sheet = sheet;
+		const body = openSheet("选择绘图代理策略");
+		body.append(wait("正在读取 Stash 策略组……"));
+		const result = await api("image-proxies");
+		if (ui.sheet !== sheet) return;
+		if (!result.ok || !result.groups) {
+			body.replaceChildren(h("p", { class: "sheet-note" }, "暂时读不到 Stash 的策略组。可以在原来的输入框填写策略组名称。"));
+			return;
+		}
+		const options = ["", ...result.groups];
+		body.replaceChildren(h("div", { class: "list boxed" }, options.map(name => h("button", {
+			type: "button",
+			class: "row pick",
+			onclick: () => {
+				edit("ImagePolicy", name);
+				closeSheet();
+				renderOne("image");
+			},
+		}, name || "自动"))));
 	}
 
 	/**

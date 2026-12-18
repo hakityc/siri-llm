@@ -541,7 +541,7 @@ test("绘图：没选服务商时只有一行；选了才出现模型、测试�
 	assert.equal(panel.value("绘图", "服务商"), "不画图");
 	assert.deepEqual(
 		panel.select("绘图", "服务商").children.map(option => option.textContent),
-		["不画图", "Grok", "ChatGPT", "Gemini", "中转"],
+		["不画图", "Grok", "ChatGPT", "Gemini", "中转", "Google Cloud（Vertex AI）"],
 		"只列能画图的",
 	);
 

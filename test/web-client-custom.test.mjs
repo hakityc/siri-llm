@@ -359,7 +359,7 @@ test("绘图：OpenAI 兼容和 Responses 格式的自定义服务商能选来�
 	for (const name of ["OpenAI 兼容", "Claude 格式", "Azure OpenAI", "OpenAI Responses"]) await addFrom(panel, name);
 	assert.deepEqual(
 		panel.select("绘图", "服务商").children.map(option => option.textContent),
-		["不画图", "Grok", "ChatGPT", "Gemini", "中转", "OpenAI 兼容", "OpenAI Responses"],
+		["不画图", "Grok", "ChatGPT", "Gemini", "中转", "OpenAI 兼容", "OpenAI Responses", "Google Cloud（Vertex AI）"],
 	);
 });
 

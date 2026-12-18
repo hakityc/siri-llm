@@ -1,9 +1,9 @@
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
-import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName, resolveServerTools } from "./providers.mjs";
+import { DEFAULT_PROVIDER, PROVIDERS, VERTEX_IMAGE_PROVIDER, resolveImageProviderName, resolveProviderName, resolveServerTools } from "./providers.mjs";
 import { buildChatThinkingBody, buildImageThinkingExtra, findThinkingEntry } from "./thinking.mjs";
-import { isGeminiURL, normalizeRelayURL } from "./urls.mjs";
+import { GEMINI_ROOT, VERTEX_ROOT, isGeminiURL, isVertexProject, normalizeRelayURL } from "./urls.mjs";
 
 export { normalizeRelayURL };
 
@@ -87,7 +87,7 @@ export function parseArgument(raw) {
 }
 
 /** 能画图的内置服务商名称（自定义服务商另算：OpenAI 兼容和 Responses 格式的都能画图） */
-export const IMAGE_PROVIDERS = Object.keys(PROVIDERS).filter(name => PROVIDERS[name].image);
+export const IMAGE_PROVIDERS = [...Object.keys(PROVIDERS).filter(name => PROVIDERS[name].image), VERTEX_IMAGE_PROVIDER.id];
 
 /** Imagen 已从 Gemini API 下线，发过去只会 404；Google 的地址配了 imagen 模型时，直接说明该换什么 */
 const imagenGone = (baseURL, model) => (isGeminiURL(baseURL) && /^(?:models\/)?imagen/i.test(model) ? "Imagen 系列已经从 Gemini API 下线，请把绘图模型（ImageModel）改成 gemini-nano-banana-3。" : "");
@@ -109,7 +109,16 @@ function resolveImage(args) {
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
 	if (!raw) return null;
-	const name = resolveProviderName(raw);
+	const name = resolveImageProviderName(raw);
+	if (name === VERTEX_IMAGE_PROVIDER.id) {
+		const { id, label, image } = VERTEX_IMAGE_PROVIDER;
+		const project = text("VertexProject");
+		if (!isVertexProject(project)) return { ok: false, label, error: "请填写 Google Cloud 的项目 ID 或项目编号。" };
+		const key = text("VertexKey").replace(/^Bearer\s+/i, "");
+		if (!key) return { ok: false, label, error: "请填写项目绑定的 Google Cloud API 密钥。" };
+		const model = text("ImageModel") || image.model;
+		return { ok: true, provider: id, label, project, baseURL: VERTEX_ROOT, key, model, ...imageExtra(GEMINI_ROOT, model, {}, text("ImageThinkingLevel")) };
+	}
 	const customId = name && parseProviderId(name);
 	if (customId) return resolveCustomImage(args, customId);
 	const preset = name && PROVIDERS[name];
@@ -163,7 +172,10 @@ function resolveCustomImage(args, id) {
  * @param {Record<string, string>} args 参数
  * @returns {ReturnType<typeof resolveImage>} null 表示没开画图
  */
-export const resolveImageConfig = args => resolveImage(args);
+export function resolveImageConfig(args) {
+	const image = resolveImage(args);
+	return image?.ok && args.ImagePolicy ? { ...image, policy: args.ImagePolicy } : image;
+}
 
 /**
  * 内置服务商的地址、格式、模型和密钥。
@@ -226,7 +238,7 @@ export function resolveConfig(args) {
 	const base = Object.keys(mergedBody).length > 0 ? { ...resolved, body: mergedBody } : resolved;
 
 	const search = text("WebSearch") === "1" ? resolveServerTools(base) : null;
-	const image = resolveImage(args);
+	const image = resolveImageConfig(args);
 	const maxTokens = Number.parseInt(text("MaxTokens"), 10);
 	return {
 		...base,

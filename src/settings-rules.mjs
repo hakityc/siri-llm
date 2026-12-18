@@ -1,7 +1,8 @@
 import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
-import { PROVIDERS, resolveProviderName } from "./providers.mjs";
+import { PROVIDERS, resolveImageProviderName, resolveProviderName } from "./providers.mjs";
+import { isVertexProject } from "./urls.mjs";
 
 /**
  * 设置面板提交的值的校验规则。每一项设置（名字和模块参数一一对应）有一条规则：
@@ -111,7 +112,7 @@ const RULES = {
 	},
 	ImageProvider: raw => {
 		if (!raw.trim()) return ok("");
-		const name = resolveProviderName(raw);
+		const name = resolveImageProviderName(raw);
 		return name && (IMAGE_PROVIDERS.includes(name) || parseProviderId(name)) ? ok(name) : fail(`绘图只支持：${IMAGE_PROVIDERS.join("、")}，或者 OpenAI 兼容格式的自定义服务商。`);
 	},
 	// 自定义服务商的编号清单（面板自己维护，没有对应的模块参数）
@@ -126,6 +127,11 @@ const RULES = {
 		return unique.length > MAX_CUSTOM ? fail(`最多添加 ${MAX_CUSTOM} 个自定义服务商。`) : ok(unique.join(","));
 	},
 	ImageModel: model("绘图的模型名称"),
+	VertexProject: raw => {
+		const value = raw.trim();
+		return !value || isVertexProject(value) ? ok(value) : fail("请填写 Google Cloud 的项目 ID 或项目编号。");
+	},
+	VertexKey: secret("Google Cloud API 密钥"),
 	GeminiImageKey: secret("Gemini 绘图的密钥"),
 	ThinkingLevel: thinkingLevel("对话思考强度"),
 	ImageThinkingLevel: thinkingLevel("绘图思考强度"),
@@ -139,6 +145,7 @@ const RULES = {
 	MaxTokens: integer("回答长度上限", 1, 1_000_000),
 	Timeout: integer("最多等待的秒数", TIMEOUT.min, TIMEOUT.max),
 	Policy: raw => singleLine(raw, "请求策略", LIMIT.line),
+	ImagePolicy: raw => singleLine(raw, "绘图代理策略", LIMIT.line),
 	AccountText: raw => singleLine(raw, "账号名格式", LIMIT.line),
 	LogLevel: raw => {
 		const level = raw.trim().toUpperCase();
