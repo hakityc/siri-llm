@@ -28,7 +28,7 @@ export function client(boot) {
 		Loon: { name: "插件参数", reset: "改用 Loon 插件参数里填的值" },
 		Stash: { name: "覆写参数", reset: "改用 Stash 覆写参数里填的值" },
 	};
-	const source = (localOverride ? null : parameterSources[tool]) || { name: "默认值", reset: "恢复成默认值" };
+	const source = parameterSources[tool] || { name: "默认值", reset: "恢复成默认值" };
 
 	/** 服务端的最新数据（设置、服务商清单、接管项、统计、请求记录、运行状态） */
 	let view = null;
@@ -226,7 +226,7 @@ export function client(boot) {
 	const card = ({ title, hint, action }, ...body) => h("section", { class: "card" }, title ? h("div", { class: "card-head" }, grow(h("h2", {}, title), hint ? h("p", { class: "hint" }, hint) : null), action || null) : null, ...body);
 
 	/** 卡片 + 一组行 + 底部说明 */
-	const group = (title, rows, footer, hint) => card({ title, hint }, list(rows), footer ? foot(footer) : null);
+	const group = (title, rows, footer, hint, action) => card({ title, hint, action }, list(rows), footer ? foot(footer) : null);
 
 	/** 一行输入框：左边是名称，右边填内容 */
 	const textRow = ({ title, name, placeholder, numeric, after, onedit }) => {
@@ -249,11 +249,10 @@ export function client(boot) {
 	};
 
 	/** 密钥输入框：已保存的密钥只显示遮住的样子，留空表示不改；输入的内容在界面上用圆点遮住 */
-	const secretRow = (title, item) => {
-		const name = keyName(item);
+	const secretRow = (title, item, name = keyName(item), empty = keyOptional(item) ? "没有可以留空" : "必填") => {
 		const info = view.secrets[name];
 		const clearing = Object.hasOwn(draft, name) && draft[name] === "";
-		let hint = keyOptional(item) ? "没有可以留空" : "必填";
+		let hint = empty;
 		if (info) hint = "已填写" + (info.hint ? " " + info.hint : "");
 		if (clearing) hint = "保存后会清除";
 		const input = h("input", {
@@ -272,15 +271,15 @@ export function client(boot) {
 	};
 
 	/** 「清除密钥」按钮：只在这把密钥已经保存、而且这次还没动它的时候出现 */
-	const clearKeyRow = (item, cardId) =>
-		view.secrets[keyName(item)] && !Object.hasOwn(draft, keyName(item))
+	const clearKeyRow = (item, cardId, name = keyName(item)) =>
+		view.secrets[name] && !Object.hasOwn(draft, name)
 			? actionRow(
 					button({
 						text: "清除密钥",
 						small: true,
 						danger: true,
 						onclick: () => {
-							draft[keyName(item)] = "";
+							draft[name] = "";
 							syncBar();
 							renderOne(cardId);
 						},
@@ -432,6 +431,7 @@ export function client(boot) {
 
 	const ADD = "__add__";
 	const MODEL_HINT = "";
+	const imageSettingsLink = () => localOverride ? linkButton("绘图设置", () => slots.get("image")?.scrollIntoView?.({ block: "start" })) : null;
 	const THINKING_LABEL = {
 		off: "关闭 (off)",
 		none: "关闭 (none)",
@@ -586,14 +586,14 @@ export function client(boot) {
 			}
 		}
 		rows.push(actionRow(button({ text: "删除这个服务商", small: true, danger: true, onclick: () => deleteCustom(id) })));
-		return group("对话模型", rows, info.note + (open ? "\n「长度字段」只在设置了回答长度上限时才会用到。" : ""), MODEL_HINT);
+		return group("对话模型", rows, info.note + (open ? "\n「长度字段」只在设置了回答长度上限时才会用到。" : ""), MODEL_HINT, imageSettingsLink());
 	};
 
 	const modelCard = () => {
 		const item = provider();
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
-		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
+		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT, imageSettingsLink());
 		if (item.relay) {
 			rows.push(textRow({ title: "地址", name: "RelayURL", placeholder: "https://example.com/v1" }));
 			rows.push(
@@ -622,7 +622,7 @@ export function client(boot) {
 		const baseNote = item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
 		if (localOverride) {
 			rows.push(...keyRows, model, thinking.slot);
-			return group("对话模型", rows, item.relay ? baseNote : "", MODEL_HINT);
+			return group("对话模型", rows, item.relay ? baseNote : "", MODEL_HINT, imageSettingsLink());
 		}
 		rows.push(model, thinking.slot, ...keyRows);
 		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
@@ -642,13 +642,26 @@ export function client(boot) {
 	const imageCard = () => {
 		const item = imageProvider();
 		const chat = provider();
-		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: renderPage })];
+		const separateGeminiKey = localOverride && item?.id === "gemini";
+		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: () => {
+			if (localOverride) {
+				// 绘图模型与服务商配套。明确切换服务商时，从新的默认值开始。
+				edit("ImageModel", val("ImageProvider") === saved("ImageProvider") ? saved("ImageModel") : "");
+				ui.drawResult = null;
+			}
+			renderPage();
+		} })];
 		if (item) {
 			const imgModel = () => val("ImageModel") || item.image.model || "";
 			const thinking = thinkingSlotRow("image", "ImageThinkingLevel", imgModel);
 			rows.push(textRow({ title: "模型", name: "ImageModel", placeholder: item.image.model || "必填", after: linkButton("选择", () => pickModel("image")), onedit: thinking.refresh }));
 			rows.push(thinking.slot);
-			if (item.id !== chat.id) rows.push(secretRow("密钥", item), clearKeyRow(item, "image"));
+			if (separateGeminiKey) {
+				rows.push(
+					secretRow("Gemini 绘图密钥", item, "GeminiImageKey", "留空使用原 Gemini 密钥"),
+					clearKeyRow(item, "image", "GeminiImageKey"),
+				);
+			} else if (item.id !== chat.id) rows.push(secretRow("密钥", item), clearKeyRow(item, "image"));
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
 			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
@@ -658,9 +671,11 @@ export function client(boot) {
 				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
 		}
-		const same = item && item.id === chat.id ? "和对话用的是同一把密钥。\n" : "";
+		const same = item && item.id === chat.id && !separateGeminiKey ? "和对话用的是同一把密钥。\n" : "";
+		const billing = separateGeminiKey ? "使用 Google Cloud 赠金时，填写关联该结算账号的 AI Studio 项目密钥。\n" : "";
 		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题照常联网。\n" : "";
-		return group("绘图", rows, item ? searching + same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。");
+		const empty = localOverride ? "选择绘图服务商后，可在这里试画一张。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。";
+		return group("绘图", rows, item ? billing + searching + same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : empty);
 	};
 
 	// ---------- 联网搜索 ----------
@@ -942,7 +957,7 @@ export function client(boot) {
 			...PAGES.find(item => item.id === ui.page).cards.flatMap(id => {
 				const node = build(id);
 				if (!node) return [];
-				const slot = h("div", { class: "slot" }, node);
+				const slot = h("div", { class: id === "image" && localOverride ? "slot image-settings" : "slot" }, node);
 				slots.set(id, slot);
 				return [slot];
 			}),

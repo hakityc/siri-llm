@@ -1,5 +1,5 @@
 import { ARGUMENTS, ON_OFF } from "./arguments.mjs";
-import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "./constants.mjs";
+import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST, STASH_LOCAL_ARGUMENT } from "./constants.mjs";
 
 const NAME = "Siri 大模型";
 const AUTHOR = "baby";
@@ -157,10 +157,24 @@ function stashArgument({ name, value, options, desc }) {
 }
 
 /** 脚本的 argument：Stash 把每个 ${args.X|json} 换成参数的 JSON 值，脚本拿到的是一段 JSON 文本 */
-const stashJson = names => yamlText(`{${names.map(name => `"${name}":\${args.${name}|json}`).join(",")}}`);
+const stashJson = (names, prefix = "") => yamlText(`${prefix}{${names.map(name => `"${name}":\${args.${name}|json}`).join(",")}}`);
+
+const STASH_MODEL_NOTE = "在设置面板已保存的值优先。";
+const CHAT_PROVIDER_ARGUMENT = ARGUMENTS.find(({ name }) => name === "Provider");
+const STASH_MODEL_ARGUMENTS = [
+	{ ...CHAT_PROVIDER_ARGUMENT, desc: ["对话服务商", ...CHAT_PROVIDER_ARGUMENT.desc.slice(1, -1), STASH_MODEL_NOTE] },
+	{ name: "LocalChatModel", value: "", desc: ["对话模型", `用于上面选中的服务商。留空使用默认模型。${STASH_MODEL_NOTE}`] },
+	{
+		name: "ImageProvider",
+		value: "off",
+		options: ["off", "gemini", "grok", "openai", "relay"],
+		desc: ["绘图服务商", "├ off: 关闭", "├ gemini: Gemini（Google）", "├ grok: Grok（xAI）", "├ openai: ChatGPT（OpenAI）", "└ relay: 中转", STASH_MODEL_NOTE],
+	},
+	{ name: "ImageModel", value: "", desc: ["绘图模型", `留空使用默认模型。Gemini 用 Nano Banana 3。${STASH_MODEL_NOTE}`] },
+];
 
 /**
- * 生成 Stash 覆写。传入脚本正文时，生成只通过设置面板配置的本地覆写。
+ * 生成 Stash 覆写。传入脚本正文时，生成带精简参数的本地覆写。
  * @param {{version:string,date:string,scriptBase?:string,payloads?:Record<string,string>}} options
  * @returns {string} 覆写文件内容
  */
@@ -169,13 +183,13 @@ export function renderStash({ version, date, scriptBase = "", payloads }) {
 	const icon = payloads ? "" : iconUrl(scriptBase);
 	const name = payloads ? `${NAME}（本地版）` : NAME;
 	const desc = payloads
-		? "从覆写详情打开设置链接，或点首页「Siri 大模型」磁贴。选择服务商，填写 API Key 和模型，测试通过后保存。"
+		? "在「参数」里选择服务商和模型。点首页「Siri 大模型」磁贴打开设置面板，填写 API Key 或测试绘图。"
 		: `${WHAT}${MODELS}密钥和模型名可以在覆写参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。状态看首页的磁贴。`;
-	const names = ARGUMENTS.map(({ name }) => name);
+	const arguments_ = payloads ? STASH_MODEL_ARGUMENTS : ARGUMENTS;
+	const names = arguments_.map(({ name }) => name);
+	const argument = payloads ? stashJson(names, STASH_LOCAL_ARGUMENT) : stashJson(names);
 	const scripts = HOOKS.flatMap(({ name, pattern, body, binary, timeout, logOnly }) => {
-		let argument = "";
-		if (!payloads) argument = stashJson(logOnly ? ["LogLevel"] : names);
-		else if (name === "request" || name === "web") argument = yamlText('{"LocalOverride":true}');
+		const scriptArgument = logOnly ? (payloads ? "" : stashJson(["LogLevel"])) : argument;
 		return [
 			`    - match: ${yamlText(pattern)}`,
 			`      name: SiriLLM.${name}`,
@@ -183,7 +197,7 @@ export function renderStash({ version, date, scriptBase = "", payloads }) {
 			...(body ? ["      require-body: true", `      max-size: ${body}`] : []),
 			...(binary ? ["      binary-mode: true"] : []),
 			`      timeout: ${timeout}`,
-			...(argument ? [`      argument: ${argument}`] : []),
+			...(scriptArgument ? [`      argument: ${scriptArgument}`] : []),
 		];
 	});
 	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => {
@@ -203,7 +217,9 @@ export function renderStash({ version, date, scriptBase = "", payloads }) {
 		"category: 'AI'",
 		`date: ${yamlText(date.slice(0, 10))}`,
 		`version: ${yamlText(version)}`,
-		...(payloads ? [] : ["arguments-version: 1", "arguments:", ...ARGUMENTS.flatMap(stashArgument)]),
+		"arguments-version: 1",
+		"arguments:",
+		...arguments_.flatMap(stashArgument),
 		"",
 		"http:",
 		"  mitm:",
@@ -219,7 +235,7 @@ export function renderStash({ version, date, scriptBase = "", payloads }) {
 		"    icon: 'waveform'",
 		"    backgroundColor: '#636366'",
 		`    url: ${yamlText(ENTRY_URL)}`,
-		...(payloads ? [] : [`    argument: ${stashJson(names)}`]),
+		`    argument: ${argument}`,
 		"",
 		"script-providers:",
 		...providers,

@@ -1,6 +1,8 @@
 import { parseArgument } from "./config.mjs";
+import { STASH_LOCAL_ARGUMENT } from "./constants.mjs";
 import { parseCustomName, parseIds } from "./custom.mjs";
 import { Storage } from "./deps.mjs";
+import { PROVIDERS, resolveProviderName } from "./providers.mjs";
 
 /**
  * 设置面板里保存的设置。键名和模块参数同名，值都是文字。
@@ -23,7 +25,20 @@ export function readSettings() {
  * 当前生效的参数：模块参数，再用面板里保存的设置盖在上面。所有脚本都从这里取配置。
  * @returns {Record<string, string>} 交给 resolveConfig 的参数
  */
-export const loadArgs = () => ({ ...parseArgument(globalThis.$argument), ...readSettings() });
+export function loadArgs() {
+	const raw = globalThis.$argument;
+	const saved = readSettings();
+	if (typeof raw !== "string" || !raw.startsWith(STASH_LOCAL_ARGUMENT)) return { ...parseArgument(raw), ...saved };
+
+	const args = parseArgument(raw.slice(STASH_LOCAL_ARGUMENT.length));
+	const provider = resolveProviderName(args.Provider ?? "");
+	if (provider && PROVIDERS[provider] && args.LocalChatModel) args[`${PROVIDERS[provider].arg}Model`] = args.LocalChatModel;
+	if (args.ImageProvider === "off") args.ImageProvider = "";
+	if (Object.hasOwn(saved, "ImageProvider") && resolveProviderName(saved.ImageProvider) !== resolveProviderName(args.ImageProvider ?? "")) {
+		delete args.ImageModel;
+	}
+	return { ...args, ...saved, LocalOverride: "1" };
+}
 
 /**
  * 保存设置（调用前要先用 normalizeValues 校验）。

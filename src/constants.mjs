@@ -16,6 +16,9 @@ export const ENTRY_PATH = "/gateway/oauth/banned";
 /** 设置面板的地址前缀。放在账号接口所在的主机下，那个主机本来就在 MITM 名单里 */
 export const PANEL_PATH = "/siri-llm/";
 
+/** Stash 本地覆写在参数字符串前加此标记。旧版 Stash 没代入 JSON 时，仍能打开新版面板。 */
+export const STASH_LOCAL_ARGUMENT = "stash-local:";
+
 /** 请求模型服务时带的 User-Agent（有些中转会拦截默认的 Surge UA） */
 export const USER_AGENT = "SiriLLM/1.0 (Surge)";
 

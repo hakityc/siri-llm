@@ -39,6 +39,7 @@ a{color:inherit}
 .shell{min-height:100vh}
 .main{min-width:0;padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 84px)}
 .appbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) max(16px,env(safe-area-inset-right)) 9px max(16px,env(safe-area-inset-left));background:transparent;box-shadow:none;transition:background-color .2s,box-shadow .2s}
+.image-settings{scroll-margin-top:calc(env(safe-area-inset-top) + 75px)}
 html.scrolled .appbar{background:var(--appbar-bg);-webkit-backdrop-filter:blur(26px) saturate(170%);backdrop-filter:blur(26px) saturate(170%);box-shadow:0 .5px 0 var(--line-strong)}
 .brand{display:flex;flex:1;align-items:center;gap:10px;min-width:0}
 .brand-text{min-width:0}

@@ -19,16 +19,18 @@
 
 ## Stash 本地版
 
-本仓库的 Stash 本地版从磁贴直接进入「模型」页。选择服务商后填写它的 API Key 和模型，测试通过后保存。模型和接管开关都在设置面板里管理。
+在 [Stash「覆写」中从固定地址下载](https://github.com/hakityc/siri-llm/releases/latest/download/Siri.LLM.local.stoverride)，启用「Siri 大模型（本地版）」。Stash 5.0 及以上可在覆写的「参数」里编辑对话及绘图模型。已在网页设置面板保存的项目优先，API Key 和接管开关在设置面板里管理。
+
+点首页「Siri 大模型」磁贴进入「模型」，再点「绘图设置」。选择 Gemini，可填仅用于绘图的 AI Studio 密钥，留空沿用原 Gemini 密钥。用赠金时，选与该赠金结算账号关联的 AI Studio 项目。点「画一张试试」确认后保存，原对话服务商和密钥可以继续使用。
 
 ```sh
 npm ci
 npm run build:stash
 ```
 
-把生成的 `Siri.LLM.local.stoverride` 存到 iPhone 的「文件」，从分享菜单用 Stash 打开。停用旧版覆写后启用「Siri 大模型（本地版）」，保持 Stash 已启动并开启 MitM，再点首页「Siri 大模型」磁贴。也可以从覆写详情打开设置链接。
+本地构建生成 `Siri.LLM.local.stoverride`，可以从 iPhone「文件」的分享菜单用 Stash 打开。保持 Stash 已启动并开启 MitM，从首页磁贴或覆写详情打开面板。如果上游覆写也在运行，先将它停用。
 
-覆写文件内含这次构建的脚本，导入无需 GitHub 登录，更新时重新构建并导入。API Key 在手机的设置面板里填写。之前只在 Stash「参数」里填过的模型、密钥或开关，需要在新面板里重新设置；已在网页设置面板保存过的值会沿用。
+覆写文件内含这次构建的脚本。升级本地版时，沿用网页设置面板里已经保存的值。首次从上游版迁移时，仅填在上游覆写「参数」里的密钥需要在本地版的面板里重新填一次。
 
 ## 上游项目
 

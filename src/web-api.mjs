@@ -52,7 +52,7 @@ const plain = text => text.replace(/\uff08[A-Za-z]+\uff09/g, "");
 /** 每个参数的默认值（来自模块参数表） */
 const DEFAULTS = Object.fromEntries(ARGUMENTS.map(({ name, value }) => [name, value]));
 /** 存密钥的那些参数：值不会出现在任何响应里 */
-const SECRET_NAMES = new Set(Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`));
+const SECRET_NAMES = new Set(["GeminiImageKey", ...Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`)]);
 
 /**
  * 给前端用的服务商清单。
@@ -89,13 +89,12 @@ export function buildView() {
 	const values = {};
 	const secrets = {};
 	for (const { name, value } of ARGUMENTS) {
-		if (SECRET_NAMES.has(name)) {
-			const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
-			// 只给前端「有没有填」和遮住的样子；太短的密钥连遮住的样子也不给
-			secrets[name] = key ? { hint: key.length > 12 ? maskKey(key) : "" } : null;
-		} else {
-			values[name] = args[name] ?? value;
-		}
+		if (!SECRET_NAMES.has(name)) values[name] = args[name] ?? value;
+	}
+	for (const name of SECRET_NAMES) {
+		const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
+		// 只给前端「有没有填」和遮住的样子；太短的密钥连遮住的样子也不给
+		secrets[name] = key ? { hint: key.length > 12 ? maskKey(key) : "" } : null;
 	}
 	// 别名和大小写规范成面板里下拉选项的写法
 	values.Provider = resolveProviderName(args.Provider || DEFAULT_PROVIDER) ?? values.Provider;

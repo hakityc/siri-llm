@@ -116,7 +116,8 @@ function resolveImage(args) {
 	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：${IMAGE_PROVIDERS.join("、")}，留空表示不画图。` };
 
 	const model = text("ImageModel") || preset.image.model;
-	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
+	const imageKey = name === "gemini" ? text("GeminiImageKey") : "";
+	const key = (imageKey || text(`${preset.arg}Key`)).replace(/^Bearer\s+/i, "");
 	const baseURL = name === "relay" ? normalizeRelayURL(text("RelayURL")) : preset.baseURL;
 	const failed = error => ({ ok: false, error, label: preset.label });
 	if (!baseURL) return failed("画图用的中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");

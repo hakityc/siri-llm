@@ -10,8 +10,8 @@ function check(name, raw) {
 	return errors.length ? { error: errors[0].error } : { value: values[name] };
 }
 
-test("每个模块参数都有校验规则，每条规则也都对应一个模块参数；只有 CustomIds（自定义服务商的编号清单，没法写进模块参数）是面板独有的", () => {
-	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "CustomIds"].sort());
+test("每个模块参数都有校验规则，CustomIds 和 GeminiImageKey 由面板单独管理", () => {
+	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "CustomIds", "GeminiImageKey"].sort());
 });
 
 test("Provider：别名和大小写规范成内置名称；不认识的报错；空值保留", () => {
@@ -25,6 +25,7 @@ test("Provider：别名和大小写规范成内置名称；不认识的报错；
 test("密钥：去掉首尾空白和开头的 Bearer；有空格、中文、换行、太长都拒绝", () => {
 	assert.deepEqual(check("GrokKey", "  xai-abc123  "), { value: "xai-abc123" });
 	assert.deepEqual(check("ClaudeKey", "Bearer sk-ant-abc"), { value: "sk-ant-abc" });
+	assert.deepEqual(check("GeminiImageKey", "  fixture-key  "), { value: "fixture-key" });
 	assert.deepEqual(check("RelayKey", ""), { value: "" });
 	assert.match(check("OpenAIKey", "sk abc").error, /ChatGPT 的密钥里有空格或中文/);
 	assert.match(check("GeminiKey", "密钥abc").error, /Gemini 的密钥里有空格或中文/);

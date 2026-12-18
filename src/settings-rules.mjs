@@ -126,6 +126,7 @@ const RULES = {
 		return unique.length > MAX_CUSTOM ? fail(`最多添加 ${MAX_CUSTOM} 个自定义服务商。`) : ok(unique.join(","));
 	},
 	ImageModel: model("绘图的模型名称"),
+	GeminiImageKey: secret("Gemini 绘图的密钥"),
 	ThinkingLevel: thinkingLevel("对话思考强度"),
 	ImageThinkingLevel: thinkingLevel("绘图思考强度"),
 	SystemPrompt: raw => {

@@ -5,12 +5,13 @@ import vm from "node:vm";
 import { build } from "esbuild";
 import { bundleOptions } from "../bundle-options.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
-import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH, SIRI_HOST } from "../src/constants.mjs";
+import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH, SIRI_HOST, STASH_LOCAL_ARGUMENT } from "../src/constants.mjs";
 import { renderStash } from "../src/module.mjs";
 import { runPage } from "./fake-dom.mjs";
 import { fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
 import { openPanel } from "./panel-harness.mjs";
 import { createLoon, createQuantumultX, createShadowrocket, createStash } from "./platform-env.mjs";
+import { parseYaml } from "./yaml-subset.mjs";
 
 /**
  * 在 Quantumult X、Loon、Stash、Shadowrocket 的模拟环境里跑最终打包出来的脚本（和 bundle.test.mjs 一样用发布的文件，不用源码）。
@@ -266,17 +267,37 @@ test("Stash：没被代入的参数模板（Stash 5.0 以前不认覆写参数�
 	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "来自面板设置的回答");
 });
 
-test("Stash 本地覆写：无需远程脚本，内嵌内容与构建产物一致，入口跳过原生参数", () => {
+test("Stash 本地覆写：恢复精简的模型参数，内嵌内容与构建产物一致", () => {
 	const payloads = Object.fromEntries(outputFiles.map(file => [basename(file.path, ".js").slice("SiriLLM.".length), file.text]));
 	const override = renderStash({ version: "1.7.0", date: "2026-12-18", payloads });
 	const [settings, providers] = override.split("\nscript-providers:\n");
-	assert.ok(!settings.includes("\narguments:"));
-	assert.ok(settings.includes(`openUrl: 'https://${OAUTH_HOST}${ENTRY_PATH}'`));
+	const config = parseYaml(settings);
+	assert.equal(config.openUrl, `https://${OAUTH_HOST}${ENTRY_PATH}`);
+	assert.deepEqual(Object.keys(config.arguments), ["Provider", "LocalChatModel", "ImageProvider", "ImageModel"]);
+	assert.equal(config.arguments.ImageProvider.default, "off");
+	for (const item of [...config.http.script.filter(script => !script["binary-mode"]), config.tiles[0]]) {
+		assert.ok(item.argument.startsWith(STASH_LOCAL_ARGUMENT));
+		assert.deepEqual([...item.argument.matchAll(/\$\{args\.(\w+)\|json\}/g)].map(match => match[1]), Object.keys(config.arguments));
+	}
 	const entries = [...providers.matchAll(/^  SiriLLM\.(\w+):\n    payload: \|2\n((?:^ {6}[^\n]*\n)+)/gm)];
 	assert.equal(entries.length, 5);
 	assert.equal(entries.map(match => match[0]).join(""), providers);
 	for (const [, name, body] of entries) assert.equal(body.replace(/^ {6}/gm, ""), payloads[name], name);
 });
+
+async function openStashPanel(stash, argument) {
+	const origin = `https://${OAUTH_HOST}`;
+	const entry = await run(stash, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET", argument });
+	const page = await run(stash, "SiriLLM.web.js", { url: entry.response.headers.Location, method: "GET", argument });
+	const scripts = [...page.response.body.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+	return openPanel({
+		runner: env => runPage(scripts[1][1], env),
+		transport: async (action, init) => {
+			const { response } = await run(stash, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/${action}`, headers: init.headers, body: init.body, argument });
+			return { status: response.status, json: async () => JSON.parse(response.body) };
+		},
+	});
+}
 
 test("Stash 本地覆写：直达模型页，选 DeepSeek、测试、保存后可响应 Siri", async t => {
 	const up = await startUpstream((_, res) => reply(res, openaiReply("本地覆写测试通过")));
@@ -284,17 +305,7 @@ test("Stash 本地覆写：直达模型页，选 DeepSeek、测试、保存后�
 	const stash = createStash();
 	stash.route = url => url.replace("https://api.deepseek.com", up.url);
 	const argument = JSON.stringify({ LocalOverride: true });
-	const origin = `https://${OAUTH_HOST}`;
-	const entry = await run(stash, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET", argument });
-	const page = await run(stash, "SiriLLM.web.js", { url: entry.response.headers.Location, method: "GET", argument });
-	const scripts = [...page.response.body.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-	const panel = await openPanel({
-		runner: env => runPage(scripts[1][1], env),
-		transport: async (action, init) => {
-			const { response } = await run(stash, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/${action}`, headers: init.headers, body: init.body, argument });
-			return { status: response.status, json: async () => JSON.parse(response.body) };
-		},
-	});
+	const panel = await openStashPanel(stash, argument);
 	assert.equal(panel.page(), "模型");
 	assert.deepEqual(panel.titles().slice(0, 2), ["对话模型", "测试连接"]);
 	panel.choose(panel.select("对话模型", "服务商"), "deepseek");
@@ -309,6 +320,57 @@ test("Stash 本地覆写：直达模型页，选 DeepSeek、测试、保存后�
 	assert.equal(JSON.parse(stash.store.get("SiriLLMSettings")).Provider, "deepseek");
 	const out = await run(stash, "SiriLLM.request.js", { body: ask, argument });
 	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "本地覆写测试通过");
+});
+
+test("Stash 本地覆写：旧版保存的配置继续优先，未代入参数时也能打开模型页", async () => {
+	const stash = createStash();
+	const argument = `${STASH_LOCAL_ARGUMENT}${JSON.stringify({ Provider: "deepseek", LocalChatModel: "deepseek-native", ImageProvider: "openai", ImageModel: "openai-native" })}`;
+	let panel = await openStashPanel(stash, argument);
+	assert.equal(panel.select("对话模型", "服务商").value, "deepseek");
+	assert.equal(panel.input("对话模型", "模型").value, "deepseek-native");
+	assert.equal(panel.input("绘图", "模型").value, "openai-native");
+	saveSettings(stash, { Provider: "grok", GrokModel: "grok-saved", ImageProvider: "gemini" });
+	panel = await openStashPanel(stash, argument);
+	assert.equal(panel.input("对话模型", "模型").value, "grok-saved");
+	assert.equal(panel.input("绘图", "模型").attrs.placeholder, "gemini-nano-banana-3");
+	assert.equal(panel.input("绘图", "模型").value, "");
+	panel = await openStashPanel(stash, STASH_LOCAL_ARGUMENT + '{"Provider":${args.Provider|json}}');
+	assert.equal(panel.page(), "模型");
+	assert.equal(panel.input("对话模型", "模型").value, "grok-saved");
+});
+
+test("Stash 本地覆写：Gemini 绘图使用独立密钥，保留旧密钥和对话模型", async t => {
+	const png = fakePng(160, 120, 200);
+	const up = await startUpstream((req, res) => reply(res, req.url.endsWith("/chat/completions")
+		? toolCall({ prompt: "画一只海鸥", caption: "海鸥" })
+		: { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: bytesToBase64(png) } }] } }] }));
+	t.after(() => up.close());
+	const stash = createStash();
+	stash.route = url => url.replace("https://generativelanguage.googleapis.com", up.url).replace("https://api.deepseek.com", up.url);
+	saveSettings(stash, { Provider: "deepseek", DeepSeekKey: "old-chat-key", DeepSeekModel: "deepseek-saved", ImageProvider: "gemini", GeminiKey: "old-gemini-key" });
+	const panel = await openStashPanel(stash, STASH_LOCAL_ARGUMENT + "{}");
+	assert.equal(panel.hasButton("绘图设置"), true);
+	const draw = async expectedKey => {
+		panel.button("画一张试试").click();
+		await panel.settle();
+		assert.equal(panel.section("绘图").querySelector("img").attrs.src, `data:image/png;base64,${bytesToBase64(png)}`);
+		assert.equal(up.requests.at(-1).url, "/v1beta/models/gemini-nano-banana-3:generateContent");
+		assert.equal(up.requests.at(-1).headers["x-goog-api-key"], expectedKey);
+	};
+	await draw("old-gemini-key");
+	const key = "fixture-drawing-key";
+	panel.type(panel.input("绘图", "Gemini 绘图密钥"), key);
+	await draw(key);
+	panel.button("保存").click();
+	await panel.settle();
+	assert.deepEqual(JSON.parse(stash.store.get("SiriLLMSettings")), {
+		Provider: "deepseek", DeepSeekKey: "old-chat-key", DeepSeekModel: "deepseek-saved", ImageProvider: "gemini", GeminiKey: "old-gemini-key", GeminiImageKey: key,
+	});
+	assert.ok(!panel.dump().includes(key));
+	const result = await run(stash, "SiriLLM.request.js", { body: JSON.stringify(siriBody([{ type: "text", text: "帮我画一只海鸥" }])), argument: STASH_LOCAL_ARGUMENT + "{}" });
+	assert.ok(parseFrames(result.response.body).some(frame => frame.event.endsWith("images[].added")));
+	assert.equal(up.requests.find(request => request.url.endsWith("/chat/completions")).headers.authorization, "Bearer old-chat-key");
+	assert.equal(up.requests.filter(request => request.url.endsWith(":generateContent")).at(-1).headers["x-goog-api-key"], key);
 });
 
 test("Stash：首页磁贴拿到的是 title / content / backgroundColor / icon（没有 Surge 的 style），颜色和图标跟着状态", async () => {
