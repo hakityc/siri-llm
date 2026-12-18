@@ -11,7 +11,7 @@ function check(name, raw) {
 }
 
 test("每个模块参数都有校验规则，绘图的独立设置可由面板保存", () => {
-	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "CustomIds", "GeminiImageKey", "ImagePolicy", "VertexKey", "VertexProject"].sort());
+	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "ChatPreferences", "StrictImagePolicy", "CustomIds", "GeminiImageKey", "ImagePolicy", "VertexKey", "VertexProject"].sort());
 	assert.deepEqual(check("ImageProvider", "vertex"), { value: "vertex" });
 	assert.deepEqual(check("VertexProject", " sample-project-123 "), { value: "sample-project-123" });
 	assert.match(check("VertexProject", "example.com/path").error, /项目 ID/);

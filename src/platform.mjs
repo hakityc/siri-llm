@@ -18,6 +18,10 @@ export async function stashProxyGroups() {
 }
 
 export async function imageRequestPolicy(image, fallback) {
+	if (image.strict) {
+		const groups = await stashProxyGroups();
+		if (!groups?.includes(image.policy)) throw new Error("严格模式下无法确认指定绘图策略组存在，已停止绘图。请检查 Stash 策略组。");
+	}
 	if (image.policy) return image.policy;
 	if (APP !== "Stash" || image.provider !== "vertex") return fallback;
 	const groups = await stashProxyGroups();

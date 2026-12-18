@@ -507,3 +507,43 @@ test("画图成功后图片放得进 Loon / Stash / Shadowrocket 的存储（超
 		}
 	}
 });
+
+test("Stash 完整试画：确认后调用双模型，严格组校验，面板不写 Siri 历史或图片", async t => {
+	const data = bytesToBase64(fakePng(96, 96, 512));
+	const up = await startUpstream((req, res) => reply(res, req.url.endsWith("/chat/completions")
+		? toolCall({ prompt: "penguin", caption: "企鹅" })
+		: { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data } }] } }] }));
+	t.after(() => up.close());
+	const stash = createStash();
+	stash.route = url => url.replace("https://aiplatform.googleapis.com", up.url).replace("https://api.deepseek.com", up.url);
+	saveSettings(stash, { Provider: "deepseek", DeepSeekKey: "fixture-chat-key", Policy: "对话策略", ImagePolicy: "谷歌服务", StrictImagePolicy: "1", ImageProvider: "vertex", VertexProject: "sample-project", VertexKey: "fixture-vertex" });
+	const modelCalls = () => up.requests.filter(r => r.url.endsWith("/chat/completions") || r.url.endsWith(":generateContent"));
+	const arg = STASH_LOCAL_ARGUMENT + "{}";
+	const panel = await openStashPanel(stash, arg);
+	panel.button("完整绘图测试").click();
+	assert.match(panel.dialog().textContent, /费用/);
+	panel.answer("取消");
+	await panel.settle();
+	assert.equal(modelCalls().length, 0);
+	panel.button("画一张试试").click();
+	await panel.settle();
+	assert.match(panel.section("绘图").textContent, /无法确认指定绘图/);
+	assert.equal(modelCalls().length, 0);
+	stash.globals.$stash = { selectGroupDetails: async () => ({ groups: { "谷歌服务": ["jp"] } }) };
+	panel.button("完整绘图测试").click();
+	panel.answer("开始测试");
+	await panel.settle();
+	assert.equal(modelCalls().length, 2);
+	assert.deepEqual(modelCalls().map(r => decodeURI(r.headers["x-stash-selected-proxy"])), ["对话策略", "谷歌服务"]);
+	assert.match(panel.section("绘图").textContent, /实际节点 未知/);
+	assert.ok(panel.section("绘图").querySelector("img"));
+	assert.ok(!stash.store.get("SiriLLMSessions"));
+	assert.ok(![...stash.store.keys()].some(k => k.startsWith("SiriLLMImage_")));
+	stash.globals.$stash = { selectGroupDetails: async () => ({ groups: { "其他": [] } }) };
+	await run(stash, "SiriLLM.request.js", { argument: arg, body: ask });
+	assert.equal(modelCalls().length, 3);
+	const last = JSON.parse(stash.store.get("SiriLLM")).last;
+	assert.equal(last.ok, false);
+	assert.equal(last.trace.stage, "策略检查");
+	assert.equal(last.trace.imageModel, undefined);
+});

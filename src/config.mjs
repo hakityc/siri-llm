@@ -177,7 +177,9 @@ function resolveCustomImage(args, id) {
  */
 export function resolveImageConfig(args) {
 	const image = resolveImage(args);
-	return image?.ok && args.ImagePolicy ? { ...image, policy: args.ImagePolicy } : image;
+	if (!image?.ok) return image;
+	if (args.StrictImagePolicy === "1" && !args.ImagePolicy) return { ok: false, label: image.label, error: "严格模式需要指定绘图策略组。" };
+	return args.ImagePolicy ? { ...image, policy: args.ImagePolicy, ...(args.StrictImagePolicy === "1" && { strict: true }) } : image;
 }
 
 /**
@@ -249,6 +251,7 @@ export function resolveConfig(args) {
 		maxTokens: maxTokens > 0 ? maxTokens : undefined,
 		timeout: Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, Number.parseInt(text("Timeout"), 10) || TIMEOUT.default)),
 		policy: text("Policy") || undefined,
+		...(text("ChatPreferences") && { preferences: text("ChatPreferences") }),
 		system: text("SystemPrompt") || defaultSystemPrompt(image?.ok === true),
 		composePrompt: text("ComposePrompt") || DEFAULT_COMPOSE_PROMPT,
 		visionPrompt: text("VisionPrompt") || DEFAULT_VISION_PROMPT,

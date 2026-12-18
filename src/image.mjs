@@ -1,7 +1,7 @@
 import { secondsLeft } from "./budget.mjs";
 import { base64ToBytes, bytesToBase64, describeImage, randomHex } from "./bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH, USER_AGENT } from "./constants.mjs";
-import { fetch } from "./deps.mjs";
+import { fetch, wait } from "./deps.mjs";
 import { IMAGE_GONE } from "./siri.mjs";
 import { headerOf } from "./headers.mjs";
 import { UpstreamError, apiRoot, endpoint, errorMessage, failureText, fetchWithRetry, mergeHeaders, notJsonError } from "./llm.mjs";
@@ -47,7 +47,7 @@ export const canEditImages = ({ baseURL, provider }) => provider === "vertex" ||
 /** 让对话模型决定「要不要画图/改图、怎么画」的工具。模型调用它，脚本再去请求画图或改图接口 */
 export const IMAGE_TOOL = {
 	name: "generate_image",
-	description: "根据用户的要求生成新图片，或基于对话里用户发来的照片或之前生成的图片进行修改、重绘、换背景、转风格。只在用户明确要求画图、生成图片、修图、改图、换一张图（包括换头像、壁纸）时调用。",
+	description: "根据用户的要求生成新图片，或基于对话里用户发来的照片或之前生成的图片进行修改、重绘、换背景、转风格。仅让你写提示词或翻译时不要调用。只在用户明确要求画图、生成图片、修图、改图、换一张图（包括换头像、壁纸）时调用。",
 	parameters: {
 		type: "object",
 		properties: {
@@ -167,10 +167,10 @@ export function parseImageResponse(status, body, contentType) {
  * @returns {Promise<Uint8Array>} 图片字节
  * @throws {UpstreamError} 下载失败时
  */
-async function downloadImage(url, { timeout, policy }) {
+async function downloadImage(url, { timeout, policy, trace }) {
 	let response;
 	try {
-		response = await fetchWithRetry({ url, method: "GET", headers: { Accept: "image/*", "User-Agent": USER_AGENT }, timeout, "binary-mode": true, ...(policy && { policy }) });
+		response = await fetchWithRetry({ url, method: "GET", headers: { Accept: "image/*", "User-Agent": USER_AGENT }, timeout, "binary-mode": true, ...(policy && { policy }) }, Date.now, wait, trace);
 	} catch (error) {
 		throw new UpstreamError(`下载图片失败：${failureText(error)}`);
 	}
@@ -209,7 +209,7 @@ async function requestImage(image, prompt, { timeout, policy, images = [] }) {
  * @throws {UpstreamError} 请求失败、不支持改图、返回里没有图片时
  */
 export async function generateImage(image, prompt, options = {}) {
-	let { timeout, policy, images = [] } = options;
+	let { timeout, policy, images = [], trace } = options;
 	options = null;
 	const started = Date.now();
 	let result;
@@ -220,6 +220,7 @@ export async function generateImage(image, prompt, options = {}) {
 		const detail = failureText(error).toLowerCase().replaceAll("_", "");
 		const left = secondsLeft(started, timeout);
 		if (![400, 422].includes(error.status) || left < 1 || !optional.some(key => detail.includes(key.toLowerCase().replaceAll("_", "")))) throw error;
+		if (trace) trace.retries++;
 		const extra = Object.fromEntries(Object.entries(image.extra).filter(([key]) => !optional.includes(key)));
 		result = await requestImage({ ...image, extra }, prompt, { timeout: left, policy, images });
 	}
@@ -227,7 +228,7 @@ export async function generateImage(image, prompt, options = {}) {
 	images = null;
 	// 下载只能用生成剩下的时间，两段加起来不能超过总时限
 	const left = Math.max(1, secondsLeft(started, timeout));
-	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, { timeout: left, policy });
+	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, { timeout: left, policy, trace });
 	if (bytes.length === 0) throw new UpstreamError("上游返回的图片是空的。");
 	return bytes;
 }

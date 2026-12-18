@@ -19,6 +19,8 @@
 
 ## Stash 本地版
 
+[1.8.0 本地候选版验收与排查](docs/STASH-ROADMAP.md)
+
 [配置指南：DeepSeek 对话 + Vertex AI 绘图，绘图单独走 Stash 策略组](docs/STASH-VERTEX.md)
 
 在 [Stash「覆写」中从固定地址下载](https://github.com/hakityc/siri-llm/releases/latest/download/Siri.LLM.local.stoverride)，启用「Siri 大模型（本地版）」。Stash 5.0 及以上可在覆写的「参数」里编辑对话及绘图模型。已在网页设置面板保存的项目优先，API Key 和接管开关在设置面板里管理。

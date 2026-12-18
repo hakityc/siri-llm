@@ -122,7 +122,7 @@ test("概览：「数据」显示成功率（带进度条和颜色）、请求�
 	);
 	assert.match(log[0].detail, /^\d\d-\d\d \d\d:\d\d · 原样交给千问$/);
 	assert.match(log[1].detail, /^\d\d-\d\d \d\d:\d\d · 1\.0 秒 · grok-4\.7$/);
-	assert.equal(log[1].error, "上游返回 429：请求太频繁");
+	assert.equal(log[1].error, "HTTP 429");
 	assert.match(log[3].detail, /^\d\d-\d\d \d\d:\d\d · 2\.0 秒 · 168 字 · grok-4\.7$/);
 	assert.equal(log[2].error, "");
 	assert.equal(panel.section("最近请求").querySelector(".hint").textContent, "最近 4 条");
@@ -150,7 +150,7 @@ test("概览：请求记录里的文字（失败原因）当文字显示，不�
 		args: GROK,
 		seed: () => recordRequest(record("chat", { ok: false, error: "<img src=x onerror=alert(1)><script>1</script>" })),
 	});
-	assert.equal(panel.log()[0].error, "<img src=x onerror=alert(1)><script>1</script>");
+	assert.equal(panel.log()[0].error, "请求失败，请查看本次返回的提示");
 	assert.equal(panel.count("IMG"), 0);
 	assert.equal(panel.count("SCRIPT"), 0);
 });
@@ -470,7 +470,7 @@ test("测试连接：失败时显示红色的原因，「最近测试」也标�
 	assert.match(result.querySelector(".meta").textContent, /^失败 · \d+\.\d 秒 · 中转 · m1$/);
 	assert.match(result.querySelector(".reply").textContent, /上游返回 401：密钥无效 <img src=x>/);
 	assert.equal(panel.count("IMG"), 0);
-	assert.match(panel.heroValue("最近测试"), /^失败 · .* · 上游返回 401/);
+	assert.match(panel.heroValue("最近测试"), /^失败 · .* · HTTP 401/);
 
 	panel.choose(panel.select("对话模型", "服务商"), "claude");
 	panel.cardButton("测试连接", "发送测试").click();
@@ -595,15 +595,31 @@ test("测试绘图：交出草稿和描述，显示图片（data 地址）、格
 
 // ---------- 提示词页 ----------
 
+test("偏好独立保存，清除参考照片必须确认", async () => {
+	const panel = await openPanel({ args: { ...GROK, SystemPrompt: "旧提示词" } });
+	panel.go("提示词");
+	panel.type(panel.area("对话偏好"), "简洁");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.deepEqual(readSettings(), { ChatPreferences: "简洁" });
+	panel.go("设置");
+	for (const answer of ["取消", "清除"]) {
+		panel.button("清除参考照片").click();
+		panel.answer(answer);
+		await panel.settle();
+		assert.deepEqual(panel.calls.filter(call => call.action === "clear-data").map(call => call.body), answer === "取消" ? [] : [{ target: "photos" }]);
+	}
+});
+
 test("提示词：三份提示词折叠着，只显示「使用内置」还是「自定义」；点开才看到内容；点标题或按回车 / 空格展开收起", async () => {
 	const panel = await openPanel({ args: { ...GROK, ComposePrompt: "模块里的创作提示词" } });
 	panel.go("提示词");
-	assert.deepEqual(panel.titles(), ["Siri 对话提示词", "写作工具提示词", "视觉智能提示词"]);
+	assert.deepEqual(panel.titles(), ["对话偏好", "Siri 对话提示词", "写作工具提示词", "视觉智能提示词"]);
 	const summary = title => [panel.section(title).querySelector(".hint").textContent, panel.section(title).querySelector(".badge").textContent, panel.section(title).querySelector(".card-head").getAttribute("aria-expanded")];
 	assert.deepEqual(summary("Siri 对话提示词"), ["使用内置", "内置", "false"]);
 	assert.deepEqual(summary("写作工具提示词"), ["自定义 · 9 字", "自定义", "false"], "模块参数里填了，就是自定义");
 	assert.deepEqual(summary("视觉智能提示词"), ["使用内置", "内置", "false"]);
-	assert.equal(panel.app.findAll(element => element.tagName === "TEXTAREA").length, 0, "折叠着不画内容");
+	assert.equal(panel.app.findAll(element => element.tagName === "TEXTAREA").length, 1, "仅显示个人偏好输入框");
 
 	panel.section("Siri 对话提示词").querySelector(".card-head").click();
 	assert.equal(panel.section("Siri 对话提示词").querySelector(".card-head").getAttribute("aria-expanded"), "true");

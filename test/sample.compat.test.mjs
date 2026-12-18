@@ -9,14 +9,14 @@ import { joinDeltas, parseFrames } from "./helpers.mjs";
  *   SIRI_SAMPLE        普通文字回答的响应
  *   SIRI_IMAGE_SAMPLE  画图回答的响应
  *   SIRI_COMPOSE_SAMPLE  写作工具「撰写」的响应
- *   SIRI_VISION_HAR    视觉智能（相机识图）的抓包（Surge 导出的 HAR 文件）
+ *   SIRI_VISION_SAMPLE  视觉智能的脱敏 SSE 响应（兼容原 SIRI_VISION_HAR）
  * 比较「事件顺序 + 每个事件载荷的键结构」，不比较具体的 id / 时间 / 文本。
  */
 const DELTA = "session.response.choices[].items[].message.content[].text.value.delta";
 const shape = v => (Array.isArray(v) ? (v.length ? [shape(v[0])] : []) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, shape(v[k])])) : typeof v);
 /** 连续的 delta 折叠成一个，因为数量取决于模型输出 */
 const outline = frames => frames.reduce((acc, f) => (f.event === DELTA && acc.at(-1)?.event === DELTA ? acc : [...acc, { event: f.event, shape: shape(f.data) }]), []);
-const read = path => parseFrames(readFileSync(path, "utf8"));
+const read = path => parseFrames(readFileSync(path, "utf8").replace(/\r\n/g, "\n"));
 
 test("文字回答：事件顺序与载荷结构和真实样本一致", { skip: !process.env.SIRI_SAMPLE && "未设置 SIRI_SAMPLE" }, () => {
 	const real = read(process.env.SIRI_SAMPLE);
@@ -65,10 +65,12 @@ test("创作回答：事件顺序与载荷结构和真实样本一致，JSON 正
 	assert.equal(ours.at(-1).data["session.response.done"].model, real.at(-1).data["session.response.done"].model);
 });
 
-test("视觉智能回答：事件顺序（不含网页引用）与载荷结构和真实抓包一致，JSON 的键、开头和结束时的 model 也一样", { skip: !process.env.SIRI_VISION_HAR && "未设置 SIRI_VISION_HAR" }, () => {
+test("视觉智能回答：事件顺序（不含网页引用）与载荷结构和真实抓包一致，JSON 的键、开头和结束时的 model 也一样", { skip: !process.env.SIRI_VISION_SAMPLE && !process.env.SIRI_VISION_HAR && "未设置 SIRI_VISION_SAMPLE" }, () => {
 	// 抓包文件是 Surge 导出的 HAR；响应体在第一条记录里
-	const har = JSON.parse(readFileSync(process.env.SIRI_VISION_HAR, "utf8"));
-	const real = parseFrames(har.log.entries[0].response.content.text).filter(frame => !frame.event.includes("annotations"));
+	const frames = process.env.SIRI_VISION_SAMPLE
+		? read(process.env.SIRI_VISION_SAMPLE)
+		: parseFrames(JSON.parse(readFileSync(process.env.SIRI_VISION_HAR, "utf8")).log.entries[0].response.content.text);
+	const real = frames.filter(frame => !frame.event.includes("annotations"));
 	// 真实回答带网页引用（annotations），我们不带：只比较其余的结构
 	const withoutAnnotations = frames => frames.map(frame => ({ ...frame, data: JSON.parse(JSON.stringify(frame.data, (key, value) => (key === "annotations" ? [] : value))) }));
 	const ours = parseFrames(buildSiriBody({ text: `这是一包香烟。\n${"内容".repeat(40)}`, continueUrl: "https://relay.test", summary: "香烟介绍", model: SIRI_VISION_MODEL_ID }));

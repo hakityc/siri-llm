@@ -416,16 +416,38 @@ export function client(boot) {
 			list(view.features.map(item => row(chip(FEATURE_ICON[item.id], item.enabled ? "" : "muted"), grow(label(item.name)), badge(item.enabled ? "已开启" : "已关闭", item.enabled ? "good" : "")))),
 		);
 
+	// 只展示脚本能够观察到的事实。指定策略不等于实际出口节点。
+	const traceLines = (trace, ok) => {
+		if (!trace) return [];
+		const info = [];
+		if (trace.search) info.push("模型请求联网");
+		else if (trace.serverTools) info.push("已提供联网工具，实际搜索由服务商决定");
+		else if (!trace.draw && ok && trace.stage === "对话") info.push("普通回答");
+		if (trace.sources) info.push("返回引用 " + trace.sources + " 条");
+		if (trace.rejected) info.push("工具被拒" + (trace.degraded ? "，" + trace.degraded : ""));
+		if (trace.draw || trace.policy !== undefined || trace.stage === "策略检查") {
+			if (trace.imageModel) info.push("绘图调用 " + trace.imageLabel + SEP + trace.imageModel);
+			else if (trace.draw) info.push("已选择绘图，未提交生成请求");
+			info.push("配置策略 " + (trace.configured || "自动"), "脚本指定 " + (trace.policy === undefined ? "未发送" : trace.policy || "按规则"), "实际节点 未知，请查代理连接记录");
+		}
+		if (!ok) info.push("失败阶段 " + trace.stage);
+		info.push("重试 " + trace.retries + " 次");
+		return info;
+	};
+
 	const logRow = entry => {
-		const tone = entry.pass ? "muted" : entry.ok ? "good" : "bad";
+		const degraded = entry.ok && entry.trace?.degraded;
+		const tone = entry.pass ? "muted" : degraded ? "warn" : entry.ok ? "good" : "bad";
 		const name = featureName(entry.feature) + (entry.kind === "image" ? SEP + "绘图" : "");
-		const detail = entry.pass ? [entry.when, "原样交给千问"] : [entry.when, entry.seconds, entry.chars ? entry.chars + " 字" : "", entry.model];
+		const info = traceLines(entry.trace, entry.ok);
+		const detail = entry.pass ? [entry.when, "原样交给千问", entry.reason] : [entry.when, entry.seconds, entry.chars ? entry.chars + " 字" : "", entry.model];
 		return h(
 			"div",
 			{ class: "row log" },
 			chip(FEATURE_ICON[entry.feature] || "message", tone),
-			grow(h("p", { class: "l1" }, name), h("p", { class: "l2" }, detail.filter(Boolean).join(SEP)), entry.error ? h("p", { class: "err" }, entry.error) : null),
-			badge(entry.pass ? "放行" : entry.ok ? "成功" : "失败", tone),
+			grow(h("p", { class: "l1" }, name), h("p", { class: "l2" }, detail.filter(Boolean).join(SEP)), entry.error ? h("p", { class: "err" }, entry.error) : null,
+				info.length ? h("details", {}, h("summary", { class: "l2" }, "调用详情"), ...info.map(line => h("p", { class: "hint" }, line))) : null),
+			badge(entry.pass ? "放行" : degraded ? "降级" : entry.ok ? "成功" : "失败", tone),
 		);
 	};
 
@@ -434,6 +456,7 @@ export function client(boot) {
 		return card(
 			{ title: "最近请求", hint: items.length ? "最近 " + items.length + " 条" : "", action: items.length ? linkButton("清除", clearStats) : null },
 			items.length ? list(items.map(logRow)) : h("div", { class: "empty" }, h("p", { class: "t" }, "还没有请求"), h("p", {}, "用 Siri、写作工具或视觉智能问一次，这里就会有记录。")),
+			foot("只显示插件收到的请求。没有记录时，请试说「让千问画一只猫」，再核对时间。苹果直接展示的搜索结果不会经过这里。"),
 		);
 	};
 
@@ -645,7 +668,7 @@ export function client(boot) {
 
 	const testCard = () =>
 		card(
-			{ title: "测试连接", hint: "直接试用上方未保存的设置。" },
+			{ title: "测试连接", hint: "直接试用上方未保存的设置。会调用对话 API，可能计费，不测试 Siri 唤起。" },
 			list([
 				areaRow({ value: ui.testText, placeholder: "问点什么，不填就问「只回复：pong」", rows: 2, oninput: event => (ui.testText = event.target.value) }),
 				actionRow(button({ text: "发送测试", primary: true, busy: ui.testBusy, onclick: runTest })),
@@ -688,18 +711,26 @@ export function client(boot) {
 				placeholder: vertex && tool === "Stash" ? "自动匹配 Google 服务" : "沿用通用策略",
 				after: tool === "Stash" ? linkButton("策略组", pickImageProxy) : null,
 			}));
+			if (tool === "Stash" && (localOverride || vertex)) rows.push(row(grow(label("严格校验绘图策略组"), h("p", { class: "hint" }, "需指定组名。组不存在或无法读取列表时停止绘图。")), switchControl(val("StrictImagePolicy") === "1", "严格校验绘图策略组", on => {
+				edit("StrictImagePolicy", on ? "1" : "0");
+				renderOne("image");
+			})));
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
-			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
+			rows.push(h("p", { class: "hint" }, "以下测试可能计费。直接试画只调用绘图服务。完整测试先让对话模型选工具，请输入「画一张……」。两者都不验证苹果 Siri 唤起。"));
+			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: () => runDraw(false) }),
+				button({ text: "完整绘图测试", busy: ui.drawBusy, onclick: () => runDraw(true) })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
 			else if (ui.drawResult) {
 				const result = ui.drawResult;
 				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.policy ? "策略 " + result.policy : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
-				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : [result.hint, result.error].filter(Boolean).join("\n"), image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
+				const info = traceLines(result.trace, result.ok);
+				if (result.chatModel) info.unshift("对话模型 " + result.chatModel);
+				rows.push(resultRow({ ok: result.ok, meta, body: [result.hint, result.error, ...info].filter(Boolean).join("\n"), image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
 		}
 		const same = item && item.id === chat.id && !separateGeminiKey ? "和对话用的是同一把密钥。\n" : "";
 		const billing = vertex ? "填写 Google Cloud 项目 ID 和该项目绑定服务账号的 Cloud API 密钥。\n" : separateGeminiKey ? "使用 Google Cloud 赠金时，填写关联该结算账号的 AI Studio 项目密钥。\n" : "";
-		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题照常联网。\n" : "";
+		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题按需联网。\n" : "";
 		const empty = localOverride ? "选择绘图服务商后，可在这里试画一张。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。";
 		return group("绘图", rows, item ? billing + searching + same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : empty);
 	};
@@ -752,7 +783,7 @@ export function client(boot) {
 			h(
 				"div",
 				{ class: "explain" },
-				h("p", { class: "summary" }, "Siri 对话和视觉智能在回答前先上网搜索，回答里附上来源卡片。"),
+				h("p", { class: "summary" }, "允许对话和视觉智能按需联网，有引用时显示来源卡片。"),
 				h("p", { class: "state" + (on ? " active" : "") }, cap.exclusive ? "打开：与画图自动切换（画图或改图时暂停联网）。" : "打开：可与画图同时使用。"),
 				h("p", { class: "state" + (on ? "" : " active") }, "关闭：只用模型自己的知识回答。"),
 			),
@@ -870,12 +901,28 @@ export function client(boot) {
 		);
 	};
 
+	const preferencesCard = () => group("对话偏好", [
+		areaRow({ title: "个人偏好", value: val("ChatPreferences"), placeholder: "例如：叫我哈奇，先说结论，语音回答用短句。", rows: 3, oninput: event => edit("ChatPreferences", event.target.value) }),
+	], "保留原来的 Siri 提示词。偏好会随对话发送给服务商，当前模型和可用工具由插件补充。请勿填写密钥。");
+
+	async function clearData(target, title, note) {
+		if (!(await ask(title, note, { confirm: "清除", danger: true }))) return;
+		const result = await api("clear-data", { target });
+		if (!result.ok) return toast(result.error, "bad");
+		invalidateResults();
+		toast("已清除");
+	}
+
 	const maintenanceCard = () => {
 		const count = view.saved.filter(name => !name.startsWith("Custom")).length;
 		const customs = idsOf(saved).length;
 		return card(
 			{ title: "维护" },
-			list([actionRow(button({ text: "清除统计", onclick: clearStats }), button({ text: "恢复为" + source.name, danger: true, onclick: resetAll }))]),
+			list([
+				actionRow(button({ text: "清除会话", onclick: () => clearData("sessions", "清除会话", "删除所有本地对话及附图，生成图和统计保留。追问将失去前文。") }),
+					button({ text: "清除参考照片", onclick: () => clearData("photos", "清除参考照片", "仅移除会话内的上传照片，保留文字和生成图。") })),
+				actionRow(button({ text: "清除生成图", onclick: () => clearData("images", "清除生成图", "删除插件缓存的全部生成图，影响查看和改图。手机相册不受影响。") })),
+				actionRow(button({ text: "清除统计", onclick: clearStats }), button({ text: "恢复为" + source.name, danger: true, onclick: resetAll }))]),
 			foot([count ? "面板里保存了 " + count + " 项设置，它们优先于" + source.name + "。" : "还没有在面板里保存过设置，现在用的都是" + source.name + "。", customs ? "另有 " + customs + " 个自定义服务商，恢复时会保留。" : ""].filter(Boolean).join("\n")),
 		);
 	};
@@ -918,12 +965,12 @@ export function client(boot) {
 	const PAGES = [
 		{ id: "overview", label: "概览", glyph: "home", cards: ["hero", "stats", "takeover", "history"] },
 		{ id: "models", label: "模型", glyph: "cpu", cards: localOverride ? ["model", "test", "search", "image"] : ["model", "search", "test", "image"] },
-		{ id: "prompts", label: "提示词", glyph: "text", cards: ["prompt:SystemPrompt", "prompt:ComposePrompt", "prompt:VisionPrompt"] },
+		{ id: "prompts", label: "提示词", glyph: "text", cards: ["preferences", "prompt:SystemPrompt", "prompt:ComposePrompt", "prompt:VisionPrompt"] },
 		{ id: "features", label: "接管", glyph: "toggle", cards: ["intro", "feature:vision", "feature:compose", "feature:chat", "feature:account"] },
 		{ id: "settings", label: "设置", glyph: "sliders", cards: ["look", "general", "maintenance", "about"] },
 	];
 
-	const BUILDERS = { hero: heroCard, stats: statsCard, takeover: takeoverCard, history: historyCard, model: modelCard, search: searchCard, test: testCard, image: imageCard, intro: introCard, look: lookCard, general: generalCard, maintenance: maintenanceCard, about: aboutCard };
+	const BUILDERS = { preferences: preferencesCard, hero: heroCard, stats: statsCard, takeover: takeoverCard, history: historyCard, model: modelCard, search: searchCard, test: testCard, image: imageCard, intro: introCard, look: lookCard, general: generalCard, maintenance: maintenanceCard, about: aboutCard };
 
 	/** 按 id 生成一张卡片 */
 	const build = id => {
@@ -1112,12 +1159,14 @@ export function client(boot) {
 		reloadStatus();
 	}
 
-	async function runDraw() {
+	async function runDraw(pipeline) {
+		if (ui.drawBusy) return;
+		if (pipeline && !(await ask("完整绘图测试", "将提交真实对话，可能调用联网和绘图并产生费用。不会保存测试图片，也不经过 Siri。", { confirm: "开始测试" }))) return;
 		ui.drawBusy = true;
 		ui.drawResult = null;
 		renderOne("image");
 		const started = revision;
-		const result = await api("draw", { values: draft, prompt: ui.drawText });
+		const result = await api("draw", { values: draft, prompt: ui.drawText, ...(pipeline && { pipeline }) });
 		if (started === revision) ui.drawResult = result;
 		ui.drawBusy = false;
 		renderOne("image");

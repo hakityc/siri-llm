@@ -1,3 +1,4 @@
+import { chatPrompt } from "./conversation.mjs";
 import { testConfigId } from "./state.mjs";
 import { callModel } from "./llm.mjs";
 
@@ -15,7 +16,7 @@ export async function testModel(cfg, { text = PING, timeout = cfg.timeout } = {}
 	const started = Date.now();
 	const base = { configId: testConfigId(cfg), provider: cfg.provider, model: cfg.model };
 	try {
-		const reply = await callModel(cfg, [{ role: "user", parts: [{ type: "text", text }] }], { timeout, serverTools: cfg.serverTools });
+		const reply = await callModel(cfg, [{ role: "user", parts: [{ type: "text", text }] }], { timeout, system: chatPrompt(cfg, undefined, cfg.serverTools), serverTools: cfg.serverTools });
 		const sources = reply.annotations?.length ?? 0;
 		return { ...base, ok: true, ms: Date.now() - started, reply: reply.text.trim(), ...(sources > 0 && { sources }) };
 	} catch (error) {

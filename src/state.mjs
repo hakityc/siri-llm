@@ -40,13 +40,26 @@ function patchState(patch) {
  */
 const pushHistory = (history, entry) => [entry, ...(Array.isArray(history) ? history : [])].slice(0, KEEP_HISTORY);
 
+// 上游可能回显请求内容，持久化记录只保留固定类别和 HTTP 状态码。
+function diagnosticError(message) {
+	if (!message) return undefined;
+	const status = message.match(/(?:\u4e0a\u6e38\u8fd4\u56de |HTTP )([45]\d\d)\b/)?.[1];
+	if (status) return "HTTP " + status;
+	if (message === "当前模型不支持识图") return message;
+	if (message.includes("严格模式")) return "无法确认指定绘图策略组";
+	if (message.includes("参考图")) return "缺少参考图";
+	if (message.includes("连不上模型服务")) return "连不上模型服务";
+	if (/timeout/i.test(message) || message.includes("超时") || message.includes("时间不够")) return "请求超时";
+	return "请求失败，请查看本次返回的提示";
+}
+
 /**
  * 记录一次请求的结果，并累加成功 / 失败次数。
  * @param {{ok:boolean,kind:"text"|"image",feature?:"chat"|"compose"|"vision",provider?:string,label?:string,model?:string,ms:number,chars:number,error?:string}} result 本次结果
  */
 export function recordRequest(result) {
 	const state = readState();
-	const entry = { ...result, t: Date.now(), error: result.error?.slice(0, 200) };
+	const entry = { ...result, t: Date.now(), error: diagnosticError(result.error) };
 	patchState({
 		ok: (state.ok ?? 0) + (result.ok ? 1 : 0),
 		fail: (state.fail ?? 0) + (result.ok ? 0 : 1),
@@ -59,9 +72,9 @@ export function recordRequest(result) {
  * 记录一次「原样交给千问」：这一类功能在设置里关掉了。不计入成功 / 失败，只累加放行次数并留一条记录。
  * @param {"chat"|"compose"|"vision"} feature 是哪一类功能的请求
  */
-export function recordPass(feature) {
+export function recordPass(feature, reason) {
 	const state = readState();
-	patchState({ passed: (state.passed ?? 0) + 1, history: pushHistory(state.history, { pass: true, feature, t: Date.now() }) });
+	patchState({ passed: (state.passed ?? 0) + 1, history: pushHistory(state.history, { pass: true, feature, reason, t: Date.now() }) });
 }
 
 /**
@@ -69,12 +82,14 @@ export function recordPass(feature) {
  * @param {{ok:boolean,ms:number,provider?:string,model?:string,error?:string,configId?:string}} result 测试结果
  */
 export function recordTest({ ok, ms, provider, model, error, configId }) {
-	patchState({ test: { ok, ms, provider, model, configId, t: Date.now(), error: error?.slice(0, 200) } });
+	patchState({ test: { ok, ms, provider, model, configId, t: Date.now(), error: diagnosticError(error) } });
 }
 
 /** 清除累计次数、放行次数、请求记录、最近一次请求和测试结果（余额缓存和已生成的图片不动） */
 export function resetStats() {
 	patchState({ ok: 0, fail: 0, passed: 0, last: undefined, test: undefined, history: undefined });
+	const state = readState();
+	if (state.history || state.test || state.last || state.ok || state.fail || state.passed) throw new Error("清除统计失败。");
 }
 
 /**
@@ -136,3 +151,16 @@ export function fingerprint(key) {
 export const testConfigId = cfg => fingerprint(JSON.stringify(cfg));
 
 export const currentTest = (state, cfg) => cfg.ok && state.test?.configId === testConfigId(cfg) ? state.test : undefined;
+
+export function clearGeneratedImages() {
+	for (const entry of readState().images ?? []) {
+		const { id, n } = typeof entry === "string" ? { id: entry, n: 1 } : entry;
+		for (let i = 0; i < n; i++) {
+			const key = chunkKey(id, i);
+			Storage.removeItem(key);
+			if (Storage.getItem(key)) throw new Error("生成图未能完全清除，请重试。");
+		}
+	}
+	patchState({ images: [] });
+	if (readState().images?.length) throw new Error("清除生成图索引失败。");
+}

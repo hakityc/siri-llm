@@ -25,7 +25,7 @@ test("recordRequest：累加成功和失败次数，记下最近一次（错误�
 	const state = readState();
 	assert.deepEqual([state.ok, state.fail], [1, 1]);
 	assert.equal(state.last.kind, "image");
-	assert.equal(state.last.error.length, 200);
+	assert.ok(!state.last.error.includes("错"));
 	assert.ok(state.last.t > 0);
 });
 
@@ -39,7 +39,7 @@ test("recordTest：只存结果的几项，多余的字段（比如模型的回�
 	assert.equal(state.ok, undefined);
 	recordTest({ ok: false, ms: 5, provider: "grok", model: "grok-4", error: "错".repeat(300) });
 	state = readState();
-	assert.equal(state.test.error.length, 200);
+	assert.ok(!state.test.error.includes("错"));
 });
 
 test("resetStats：清掉累计次数、最近一次请求和测试结果；余额缓存和已生成的图片不动", () => {

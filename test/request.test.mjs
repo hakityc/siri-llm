@@ -39,7 +39,7 @@ const state = () => JSON.parse(surge.store.get("SiriLLM"));
 const NOW_LINE = /^\n\n当前时间：\d{4}年\d{1,2}月\d{1,2}日 星期[日一二三四五六] \d{2}:\d{2}（UTC[+-]\d+(?::\d{2})?(?:，[^）]+)?）(?:，农历[^。]+)?。$/;
 const expectSystem = (actual, prompt) => {
 	assert.ok(actual.startsWith(prompt), "系统提示词应该以内置（或自定义）的提示词开头");
-	assert.match(actual.slice(prompt.length), NOW_LINE);
+	assert.match(actual.slice(prompt.length).replace(/^\n(?:用户表达偏好：.*\n)?当前运行环境：[\s\S]*?(?=\n\n当前时间：)/, ""), NOW_LINE);
 };
 /** 用本地假上游当「中转」的参数 */
 const relayArgs = (up, extra = {}) => ({ Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m-1", RelayKey: "k-123", ...extra });
@@ -190,6 +190,7 @@ test("上游忙（503）：隔 1 秒自动重发一次，第二次成功就照�
 		console.log = original;
 	}
 	assert.equal(ok.json.content, "好的");
+	assert.equal(state().last.trace.retries, 1);
 	assert.equal(failed.json.content, "请求失败\n服务商：中转 · m-1\n原因：上游返回 503：high demand");
 	assert.equal(up.requests.length, 4, "每次提问最多重发一次");
 	assert.deepEqual([state().ok, state().fail], [1, 1]);
@@ -644,6 +645,10 @@ test("画图：模型或中转不支持工具时，去掉工具重试一次，�
 	surge.reset();
 	const { json } = await trigger({ args: drawArgs(up) });
 	assert.equal(json.content, "我只能聊天");
+	assert.equal(state().last.trace.degraded, "退回普通对话");
+	assert.equal(state().last.trace.rejected, true);
+	assert.equal(state().last.trace.retries, 1);
+	assert.match(up.requests[1].body.messages[0].content, /本轮没有绘图工具/);
 	assert.equal(up.requests.length, 2);
 	assert.ok("tools" in up.requests[0].body);
 	assert.ok(!("tools" in up.requests[1].body));
@@ -1264,6 +1269,9 @@ test("联网搜索与画图自动切换（DeepSeek / Gemini）：首轮由模型
 
 	// 1. DeepSeek 联网意图：首轮同时提供 generate_image 和 search_web → 模型选 search_web → 第二轮切服务端联网并返回来源卡片
 	const dsNews = await trigger({ args: dsArgs, body: ask("今天有什么科技新闻") });
+	assert.equal(state().last.trace.search, true);
+	assert.equal(state().last.trace.sources, 1);
+	assert.equal(state().last.trace.retries, 0);
 	assert.equal(dsNews.json.content, "DeepSeek 已原生支持联网搜索。");
 	assert.deepEqual(
 		up.requests[0].body.tools.map(tool => tool.function.name),
@@ -1278,6 +1286,8 @@ test("联网搜索与画图自动切换（DeepSeek / Gemini）：首轮由模型
 
 	// 2. DeepSeek 自然口语画图（不含「图片」二字）：模型直接调 generate_image，不走第二轮对话
 	const dsDraw = await trigger({ args: dsArgs, body: ask("让千问生成一只橘猫") });
+	assert.equal(state().last.trace.imageLabel, "Gemini");
+	assert.equal(state().last.trace.draw, true);
 	assert.equal(dsDraw.json.content, "画好了一只橘猫");
 	assert.deepEqual(
 		up.requests[2].body.tools.map(tool => tool.function.name),
@@ -1287,6 +1297,7 @@ test("联网搜索与画图自动切换（DeepSeek / Gemini）：首轮由模型
 
 	// 3. DeepSeek 普通问答：模型直接回答，不额外发第二轮请求
 	const dsPlain = await trigger({ args: dsArgs, body: ask("1+1等于几") });
+	assert.deepEqual(state().last.trace, { retries: 0, stage: "对话" });
 	assert.equal(dsPlain.json.content, "2");
 	assert.equal(up.requests.length, 5, "普通问答只请求一次对话模型");
 
@@ -1457,4 +1468,21 @@ test("指定改图却没有可用参考图时提示重新上传，不发生成�
 	const { json } = await trigger({ body: ask("给上一张图加墨镜"), args: drawArgs(up) });
 	assert.match(json.content, /重新附上图片/);
 	assert.equal(up.requests.length, 1);
+});
+
+test("身份、翻译和提示词创作：保留自定义指令与偏好，告诉模型当前能力，历史不含问答", async t => {
+	const up = await startUpstream((_, res) => reply(res, openaiReply("fixture-answer")));
+	t.after(() => { surge.route = url => url; return up.close(); });
+	surge.reset();
+	surge.route = url => url.replace("https://api.deepseek.com", up.url);
+	const args = { Provider: "deepseek", DeepSeekKey: "fixture-secret", WebSearch: "1", ImageProvider: "vertex", VertexKey: "private-draw", VertexProject: "sample-project", SystemPrompt: "保留旧指令", ChatPreferences: "简短回答" };
+	for (const q of ["你是什么模型", "帮我翻译这段话", "只写绘图提示词"]) {
+		await trigger({ args, body: ask(q) });
+		const sent = up.requests.at(-1).body.messages[0].content;
+		for (const word of ["保留旧指令", "简短回答", "deepseek-flash", "gemini-nano-banana-3", "翻译", "只写绘图提示词", "search_web", "generate_image"]) assert.ok(sent.includes(word), word);
+		assert.doesNotMatch(sent, /fixture-secret|private-draw|sample-project/);
+		assert.ok(!JSON.stringify(state()).includes(q));
+	}
+	assert.equal(up.requests.length, 3);
+	assert.doesNotMatch(JSON.stringify(state()), /fixture-secret|private-draw|fixture-answer/);
 });

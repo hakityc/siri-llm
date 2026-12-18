@@ -22,7 +22,8 @@ export const ON_OFF = ["1", "0"];
  * Surge 的 #!arguments、#!arguments-desc，Loon 的 [Argument]，Stash 的 arguments，还有各脚本的 argument 都由它生成，不会和代码对不上。
  * options 是只能从几个值里选的参数（Loon 里做成下拉，Stash 里做成单选列表或开关）。
  */
-export const ARGUMENTS = [
+// 面板脚本只需参数名和默认值。生成覆写时仍使用下方完整参数表。
+export const ARGUMENTS = typeof __SIRI_LLM_VERSION__ !== "undefined" ? __PANEL_ARGUMENTS__ : [
 	{
 		name: "Provider",
 		value: DEFAULT_PROVIDER,

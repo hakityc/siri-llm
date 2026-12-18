@@ -58,7 +58,7 @@ const MIN_RETRY_SECONDS = 10;
  * @param {(ms:number) => Promise<void>} [pause] 等待一会儿，供测试注入
  * @returns {Promise<object>} 响应
  */
-export async function fetchWithRetry(request, now = Date.now, pause = wait) {
+export async function fetchWithRetry(request, now = Date.now, pause = wait, trace) {
 	const started = now();
 	const secondsLeft = () => Math.floor(((Number(request.timeout) || 0) * 1000 - (now() - started)) / 1000);
 	let response;
@@ -68,6 +68,7 @@ export async function fetchWithRetry(request, now = Date.now, pause = wait) {
 	} catch (error) {
 		left = secondsLeft();
 		if (!DROPPED.test(failureText(error)) || left < MIN_RETRY_SECONDS) throw error;
+		if (trace) trace.retries++;
 		return fetch({ ...request, timeout: left });
 	}
 	if (response.status !== BUSY_STATUS) return response;
@@ -75,6 +76,7 @@ export async function fetchWithRetry(request, now = Date.now, pause = wait) {
 	if (left < MIN_RETRY_SECONDS) return response;
 	log.info(`上游回 ${BUSY_STATUS}（太忙），${BUSY_PAUSE_MS / 1000} 秒后重发一次`);
 	await pause(BUSY_PAUSE_MS);
+	if (trace) trace.retries++;
 	return fetch({ ...request, timeout: left - BUSY_PAUSE_MS / 1000 });
 }
 
@@ -512,7 +514,7 @@ export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeou
 	const request = buildRequest(cfg, `${system}\n\n${describeNow(now)}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
 	let response;
 	try {
-		response = await fetchWithRetry({ url: request.url, method: "POST", headers: request.headers, body: request.body, timeout, ...(cfg.policy && { policy: cfg.policy }) });
+		response = await fetchWithRetry({ url: request.url, method: "POST", headers: request.headers, body: request.body, timeout, ...(cfg.policy && { policy: cfg.policy }) }, Date.now, wait, cfg.trace);
 	} catch (error) {
 		throw new UpstreamError(`连不上模型服务：${failureText(error)}`);
 	}

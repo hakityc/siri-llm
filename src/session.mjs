@@ -86,3 +86,17 @@ export function rememberConversation(id, messages, now = Date.now()) {
 		return false;
 	}
 }
+
+/** 这里的照片指用户附图。生成图由 state 单独管理。 */
+export function clearConversations(photosOnly = false) {
+	if (photosOnly) {
+		const entries = Object.entries(readSessions());
+		save(thinPhotos(entries, 0));
+	} else if (Storage.removeItem(KEY) === false && Object.keys(readSessions()).length) {
+		throw new Error("清除会话失败");
+	}
+	const remaining = Object.values(readSessions());
+	if (photosOnly ? remaining.some(entry => entry.messages.some(m => m.parts.some(p => p.type === "image"))) : remaining.length) {
+		throw new Error("清除失败，请检查本地存储。");
+	}
+}

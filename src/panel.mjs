@@ -121,6 +121,8 @@ export async function runPanel() {
  */
 export const describeEntry = entry => ({
 	when: stamp(entry.t),
+	...(entry.trace && { trace: entry.trace }),
+	...(entry.reason && { reason: entry.reason }),
 	feature: entry.feature ?? "chat",
 	pass: entry.pass === true,
 	ok: entry.ok === true,

@@ -1,3 +1,5 @@
+import { converse } from "./conversation.mjs";
+import { clearConversations } from "./session.mjs";
 import { describeAccount } from "./account.mjs";
 import { ARGUMENTS } from "./arguments.mjs";
 import { cachedBalance, getBalance, supportsBalance } from "./balance.mjs";
@@ -15,7 +17,7 @@ import { imageRequestPolicy, stashProxyGroups } from "./platform.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, VERTEX_IMAGE_PROVIDER, resolveImageProviderName, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
-import { currentTest, readState, recordTest, resetStats } from "./state.mjs";
+import { clearGeneratedImages, currentTest, readState, recordTest, resetStats } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
 import { isGeminiURL } from "./urls.mjs";
@@ -50,8 +52,6 @@ export class ApiError extends Error {
  */
 const plain = text => text.replace(/\uff08[A-Za-z]+\uff09/g, "");
 
-/** 每个参数的默认值（来自模块参数表） */
-const DEFAULTS = Object.fromEntries(ARGUMENTS.map(({ name, value }) => [name, value]));
 /** 存密钥的那些参数：值不会出现在任何响应里 */
 const SECRET_NAMES = new Set(["GeminiImageKey", "VertexKey", ...Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`)]);
 
@@ -102,6 +102,8 @@ export function buildView() {
 	values.ImageProvider = resolveImageProviderName(args.ImageProvider ?? "") ?? values.ImageProvider;
 	values.VertexProject = args.VertexProject ?? "";
 	values.ImagePolicy = args.ImagePolicy ?? "";
+	values.StrictImagePolicy = args.StrictImagePolicy === "1" ? "1" : "0";
+	values.ChatPreferences = args.ChatPreferences ?? "";
 	const format = String(values.RelayFormat ?? "").toLowerCase();
 	values.RelayFormat = format === "claude" ? "anthropic" : format || "openai";
 	// 开关统一成 1 / 0（接管项没填、填空都是打开；联网搜索只有填 1 才是打开）
@@ -254,17 +256,38 @@ async function models({ values, target }) {
  * @param {{values?:object,prompt?:string}} body values 是草稿；prompt 是画图的描述，不填就画一只小企鹅
  * @returns {Promise<object>} { ok, label, model, ms, mime, width, height, size, b64 | error }
  */
-async function draw({ values, prompt }) {
+async function draw({ values, prompt, pipeline = false }) {
 	const args = draftArgs(values);
 	const image = resolveImageConfig(args);
 	if (!image) return { ok: false, error: "还没有选绘图的服务商。" };
 	if (!image.ok) return { ok: false, error: plain(image.error) };
 	const text = (typeof prompt === "string" ? prompt.trim().slice(0, 2000) : "") || DRAW_PROMPT;
 	const started = Date.now();
-	const policy = await imageRequestPolicy(image, args.Policy);
-	const base = { label: image.label, model: image.model, ...(policy && { policy }) };
+	const trace = { retries: 0, configured: image.policy || "", stage: "策略检查" };
+	const base = { label: image.label, model: image.model, trace };
 	try {
-		const bytes = await generateImage(image, text, { timeout: WAIT.draw, policy });
+		let bytes;
+		if (pipeline) {
+			const cfg = resolveConfig(args);
+			if (!cfg.ok) return { ok: false, error: plain(cfg.error) };
+			cfg.timeout = Math.min(WAIT.draw, cfg.timeout);
+			cfg.trace = trace;
+			trace.stage = "对话";
+			base.chatModel = cfg.model;
+			const question = text === DRAW_PROMPT ? "请画一只站在浮冰上的小企鹅" : text;
+			const outcome = await converse(cfg, [{ role: "user", parts: [{ type: "text", text: question }] }], started, true);
+			if (!outcome.ok) throw new Error(outcome.error);
+			if (!outcome.bytes) throw new Error("对话模型未调用绘图工具，未提交图片生成请求。");
+			bytes = outcome.bytes;
+			base.policy = trace.policy;
+		} else {
+			const policy = await imageRequestPolicy(image, args.Policy);
+			trace.policy = policy || "";
+			base.policy = policy;
+			trace.stage = "绘图";
+			bytes = await generateImage(image, text, { timeout: WAIT.draw, policy, trace });
+		}
+		trace.stage = "图片处理";
 		// 和 Siri 里画图走同样的检查，面板上能看到的才是真正能用的
 		const info = inspectImage(bytes);
 		return { ok: true, ...base, ms: Date.now() - started, mime: info.mime, width: info.width, height: info.height, size: bytes.length, b64: bytesToBase64(bytes) };
@@ -291,7 +314,15 @@ async function balance() {
 	return { ok: true, balance: text ?? null, accountName: describeAccount(cfg, text) };
 }
 
+function clearData({ target }) {
+	if (target === "images") clearGeneratedImages();
+	else if (target === "sessions" || target === "photos") clearConversations(target === "photos");
+	else throw new ApiError("请选择要清除的数据。");
+	return { ok: true };
+}
+
 const ACTIONS = {
+	"clear-data": clearData,
 	state: () => buildView(),
 	save,
 	test,

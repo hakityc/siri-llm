@@ -221,7 +221,7 @@ test("test：用草稿里的设置问一句，不保存；带上系统提示词�
 	const sent = up.requests[0];
 	assert.equal(sent.headers.authorization, "Bearer draft-key");
 	assert.equal(sent.body.model, "draft-model");
-	assert.ok(sent.body.messages[0].content.startsWith("你是测试助手\n\n当前时间："), "系统提示词后面附着当前时间");
+	assert.match(sent.body.messages[0].content, /^你是测试助手\n当前运行环境：.*draft-model[\s\S]*\n\n当前时间：/);
 	assert.deepEqual(sent.body.messages[1], { role: "user", content: "你好吗" });
 	assert.deepEqual(readSettings(), {}, "测试不会保存草稿");
 
@@ -282,7 +282,7 @@ test("test：模型出错时返回原因并记为失败；配置不完整时不�
 	assert.equal(failed.model, "m");
 	assert.equal(up.requests.length, 1);
 	assert.equal((await api("state")).status.testOk, false);
-	assert.match((await api("state")).status.test, /^失败 · .* · 上游返回 401：密钥无效$/);
+	assert.match((await api("state")).status.test, /^失败 · .* · HTTP 401$/);
 
 	fresh({ Provider: "grok" });
 	const incomplete = await api("test", {});
@@ -469,7 +469,7 @@ test("handleApi：不存在的操作 404；请求体不是 JSON / 不是对象�
 	await rejects(handleApi("state", '"text"'), 400, /格式不对/);
 	assert.equal((await handleApi("state", "")).ok, true);
 	assert.equal((await handleApi("state", undefined)).ok, true);
-	assert.deepEqual(ACTION_NAMES, ["state", "save", "test", "models", "draw", "image-proxies", "balance", "reset", "clear-stats"]);
+	assert.deepEqual(ACTION_NAMES, ["clear-data", "state", "save", "test", "models", "draw", "image-proxies", "balance", "reset", "clear-stats"]);
 });
 
 test("密钥只进不出：不管调哪个接口、成功还是失败，响应里都不会出现已保存或刚提交的密钥", async t => {
@@ -644,4 +644,27 @@ test("clear-stats：连放行次数和请求记录也一起清掉", async () => 
 	surge.store.set("SiriLLM", JSON.stringify({ ok: 2, fail: 1, passed: 4, history: [{ t: 1, ok: true, kind: "text", ms: 1, chars: 1 }, { t: 2, pass: true, feature: "chat" }] }));
 	const view = await api("clear-stats");
 	assert.deepEqual([view.stats.passed, view.stats.total, view.history.length], [0, 0, 0]);
+});
+
+test("单独清理照片、会话、生成图和统计，保留配置，清除所有图片分块", async () => {
+	fresh({});
+	await api("save", { set: { ChatPreferences: "简短" } });
+	const key = "SiriLLMSessions";
+	surge.store.set(key, JSON.stringify({ demo: { t: Date.now(), messages: [{ role: "user", parts: [{ type: "text", text: "保留文字" }, { type: "image", data: "private-photo" }] }] } }));
+	surge.store.set("SiriLLM", JSON.stringify({ ok: 2, images: [{ id: "demo", n: 2 }, "old"] }));
+	const chunks = ["SiriLLMImage_demo", "SiriLLMImage_demo_1", "SiriLLMImage_old"];
+	for (const k of chunks) surge.store.set(k, JSON.stringify({ b64: "sample" }));
+	await rejects(api("clear-data", { target: "everything" }), 400, /请选择/);
+	await api("clear-data", { target: "photos" });
+	assert.match(surge.store.get(key), /保留文字/);
+	assert.doesNotMatch(surge.store.get(key), /private-photo/);
+	await api("clear-data", { target: "sessions" });
+	assert.ok(!surge.store.get(key));
+	assert.ok(chunks.every(k => surge.store.has(k)));
+	await api("clear-data", { target: "images" });
+	assert.ok(chunks.every(k => !surge.store.get(k)));
+	assert.equal(readState().ok, 2);
+	await api("clear-stats");
+	assert.equal(readState().ok, 0);
+	assert.equal(readSettings().ChatPreferences, "简短");
 });
