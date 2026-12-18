@@ -43,15 +43,16 @@ function entry() {
 /**
  * 打开面板页面。令牌不对或过期时给提示页。
  * @param {string} token 地址里带的令牌
+ * @param {boolean} localOverride 是否从 Stash 本地覆写打开
  * @returns {object} 交给 `$done` 的内容
  */
-function panel(token) {
+function panel(token, localOverride) {
 	const nonce = newNonce();
 	if (!checkToken(token)) {
 		log.warn("面板链接已过期或令牌不对");
 		return html(403, nonce, renderNoticePage({ heading: "链接已过期", lines: EXPIRED, nonce }));
 	}
-	return html(200, nonce, renderPanelPage({ token, nonce }), true);
+	return html(200, nonce, renderPanelPage({ token, nonce, localOverride }), true);
 }
 
 /**
@@ -82,12 +83,13 @@ async function api(request, action) {
 export async function run() {
 	let target = { kind: "missing" };
 	try {
-		setLogLevel(loadArgs().LogLevel);
+		const args = loadArgs();
+		setLogLevel(args.LogLevel);
 		const request = globalThis.$request ?? {};
 		target = route(request.url ?? "");
 		log.debug(`设置面板请求：${request.method} ${target.kind}`);
 		if (target.kind === "entry") return complete(entry());
-		if (target.kind === "page") return complete(panel(target.token));
+		if (target.kind === "page") return complete(panel(target.token, args.LocalOverride === "1"));
 		if (target.kind === "api") return complete(await api(request, target.action));
 		complete(respond(404, { "Content-Type": "text/plain; charset=utf-8" }, "Not Found"));
 	} catch (error) {

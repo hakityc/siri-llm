@@ -17,6 +17,21 @@
 
 > 作者：baby。当前由 [SirilLM/siri-llm](<https://github.com/SirilLM/siri-llm>) 仓库维护。
 
+## Stash 本地版
+
+本仓库的 Stash 本地版从磁贴直接进入「模型」页。选择服务商后填写它的 API Key 和模型，测试通过后保存。模型和接管开关都在设置面板里管理。
+
+```sh
+npm ci
+npm run build:stash
+```
+
+把生成的 `Siri.LLM.local.stoverride` 存到 iPhone 的「文件」，从分享菜单用 Stash 打开。停用旧版覆写后启用「Siri 大模型（本地版）」，保持 Stash 已启动并开启 MitM，再点首页「Siri 大模型」磁贴。也可以从覆写详情打开设置链接。
+
+覆写文件内含这次构建的脚本，导入无需 GitHub 登录，更新时重新构建并导入。API Key 在手机的设置面板里填写。之前只在 Stash「参数」里填过的模型、密钥或开关，需要在新面板里重新设置；已在网页设置面板保存过的值会沿用。
+
+## 上游项目
+
 Surge、Loon、Quantumult X、Stash、Shadowrocket 通用：把 Siri 的通用问答和画图改成用你自己的大模型，不需要服务器。
 
 写作工具的「撰写」和视觉智能也一并接管，每一项都能单独开关，关掉的原样交给千问。

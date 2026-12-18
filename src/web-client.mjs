@@ -21,12 +21,14 @@ export function client(boot) {
 	const app = document.getElementById("app");
 	const layer = document.getElementById("layer");
 	const tool = boot.app || "Surge";
+	const localOverride = boot.localOverride === true;
 	/** 面板之外的另一份配置：Surge 的模块参数、Loon 的插件参数、Stash 的覆写参数；Quantumult X 和 Shadowrocket 没有，退回内置默认值 */
-	const source = {
+	const parameterSources = {
 		Surge: { name: "模块参数", reset: "改用 Surge 模块参数里填的值" },
 		Loon: { name: "插件参数", reset: "改用 Loon 插件参数里填的值" },
 		Stash: { name: "覆写参数", reset: "改用 Stash 覆写参数里填的值" },
-	}[tool] || { name: "默认值", reset: "恢复成默认值" };
+	};
+	const source = (localOverride ? null : parameterSources[tool]) || { name: "默认值", reset: "恢复成默认值" };
 
 	/** 服务端的最新数据（设置、服务商清单、接管项、统计、请求记录、运行状态） */
 	let view = null;
@@ -35,7 +37,7 @@ export function client(boot) {
 	let saving = false;
 	let toastTimer = 0;
 	/** 只属于界面的临时状态 */
-	const ui = { page: "overview", open: {}, promptMode: {}, modelMeta: { chat: {}, image: {} }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
+	const ui = { page: localOverride ? "models" : "overview", open: {}, promptMode: {}, modelMeta: { chat: {}, image: {} }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
 	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
@@ -614,11 +616,15 @@ export function client(boot) {
 		}
 		const chatModel = () => val(modelName(item)) || item.model || "";
 		const thinking = thinkingSlotRow("chat", "ThinkingLevel", chatModel);
-		rows.push(textRow({ title: "模型", name: modelName(item), placeholder: item.model || "必填", after: linkButton("选择", () => pickModel("chat")), onedit: thinking.refresh }));
-		rows.push(thinking.slot);
-		rows.push(secretRow("密钥", item), clearKeyRow(item, "model"));
+		const model = textRow({ title: "模型", name: modelName(item), placeholder: item.model || "必填", after: linkButton("选择", () => pickModel("chat")), onedit: thinking.refresh });
+		const keyRows = [secretRow("密钥", item), clearKeyRow(item, "model")];
 		const thinkingNote = resolveThinkingSpec("chat", chatModel()).note;
 		const baseNote = item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
+		if (localOverride) {
+			rows.push(...keyRows, model, thinking.slot);
+			return group("对话模型", rows, item.relay ? baseNote : "", MODEL_HINT);
+		}
+		rows.push(model, thinking.slot, ...keyRows);
 		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
 	};
 
@@ -870,7 +876,7 @@ export function client(boot) {
 	/** 页面 → 里面的卡片（id 就是 renderOne 用的名字） */
 	const PAGES = [
 		{ id: "overview", label: "概览", glyph: "home", cards: ["hero", "stats", "takeover", "history"] },
-		{ id: "models", label: "模型", glyph: "cpu", cards: ["model", "search", "test", "image"] },
+		{ id: "models", label: "模型", glyph: "cpu", cards: localOverride ? ["model", "test", "search", "image"] : ["model", "search", "test", "image"] },
 		{ id: "prompts", label: "提示词", glyph: "text", cards: ["prompt:SystemPrompt", "prompt:ComposePrompt", "prompt:VisionPrompt"] },
 		{ id: "features", label: "接管", glyph: "toggle", cards: ["intro", "feature:vision", "feature:compose", "feature:chat", "feature:account"] },
 		{ id: "settings", label: "设置", glyph: "sliders", cards: ["look", "general", "maintenance", "about"] },

@@ -6,7 +6,10 @@ import { build } from "esbuild";
 import { bundleOptions } from "../bundle-options.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
 import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH, SIRI_HOST } from "../src/constants.mjs";
+import { renderStash } from "../src/module.mjs";
+import { runPage } from "./fake-dom.mjs";
 import { fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
+import { openPanel } from "./panel-harness.mjs";
 import { createLoon, createQuantumultX, createShadowrocket, createStash } from "./platform-env.mjs";
 
 /**
@@ -261,6 +264,51 @@ test("Stash：没被代入的参数模板（Stash 5.0 以前不认覆写参数�
 	saveSettings(stash, relaySettings(up));
 	const out = await run(stash, "SiriLLM.request.js", { body: ask, argument: template });
 	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "来自面板设置的回答");
+});
+
+test("Stash 本地覆写：无需远程脚本，内嵌内容与构建产物一致，入口跳过原生参数", () => {
+	const payloads = Object.fromEntries(outputFiles.map(file => [basename(file.path, ".js").slice("SiriLLM.".length), file.text]));
+	const override = renderStash({ version: "1.7.0", date: "2026-12-18", payloads });
+	const [settings, providers] = override.split("\nscript-providers:\n");
+	assert.ok(!settings.includes("\narguments:"));
+	assert.ok(settings.includes(`openUrl: 'https://${OAUTH_HOST}${ENTRY_PATH}'`));
+	const entries = [...providers.matchAll(/^  SiriLLM\.(\w+):\n    payload: \|2\n((?:^ {6}[^\n]*\n)+)/gm)];
+	assert.equal(entries.length, 5);
+	assert.equal(entries.map(match => match[0]).join(""), providers);
+	for (const [, name, body] of entries) assert.equal(body.replace(/^ {6}/gm, ""), payloads[name], name);
+});
+
+test("Stash 本地覆写：直达模型页，选 DeepSeek、测试、保存后可响应 Siri", async t => {
+	const up = await startUpstream((_, res) => reply(res, openaiReply("本地覆写测试通过")));
+	t.after(() => up.close());
+	const stash = createStash();
+	stash.route = url => url.replace("https://api.deepseek.com", up.url);
+	const argument = JSON.stringify({ LocalOverride: true });
+	const origin = `https://${OAUTH_HOST}`;
+	const entry = await run(stash, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET", argument });
+	const page = await run(stash, "SiriLLM.web.js", { url: entry.response.headers.Location, method: "GET", argument });
+	const scripts = [...page.response.body.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+	const panel = await openPanel({
+		runner: env => runPage(scripts[1][1], env),
+		transport: async (action, init) => {
+			const { response } = await run(stash, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/${action}`, headers: init.headers, body: init.body, argument });
+			return { status: response.status, json: async () => JSON.parse(response.body) };
+		},
+	});
+	assert.equal(panel.page(), "模型");
+	assert.deepEqual(panel.titles().slice(0, 2), ["对话模型", "测试连接"]);
+	panel.choose(panel.select("对话模型", "服务商"), "deepseek");
+	assert.deepEqual(panel.labels("对话模型").slice(0, 3), ["服务商", "密钥", "模型"]);
+	panel.type(panel.input("对话模型", "密钥"), "local-test-key");
+	panel.button("发送测试").click();
+	await panel.settle();
+	assert.equal(panel.section("测试连接").querySelector(".reply").textContent, "本地覆写测试通过");
+	assert.equal(stash.store.has("SiriLLMSettings"), false);
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(JSON.parse(stash.store.get("SiriLLMSettings")).Provider, "deepseek");
+	const out = await run(stash, "SiriLLM.request.js", { body: ask, argument });
+	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "本地覆写测试通过");
 });
 
 test("Stash：首页磁贴拿到的是 title / content / backgroundColor / icon（没有 Surge 的 style），颜色和图标跟着状态", async () => {

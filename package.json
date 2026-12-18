@@ -6,6 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "node build.mjs",
+		"build:stash": "node build-stash.mjs",
 		"dev": "node dev/panel-server.mjs",
 		"test": "node --test \"test/*.test.mjs\""
 	},

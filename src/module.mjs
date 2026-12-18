@@ -160,36 +160,50 @@ function stashArgument({ name, value, options, desc }) {
 const stashJson = names => yamlText(`{${names.map(name => `"${name}":\${args.${name}|json}`).join(",")}}`);
 
 /**
- * 生成 Stash 覆写（.stoverride）的文本。覆写参数（Stash 5.0 起）和网页设置面板各能改一份；首页磁贴显示状态，点一下打开设置面板。
- * @param {{version:string,date:string,scriptBase?:string}} options date 只取日期；scriptBase 同 renderModule
+ * 生成 Stash 覆写。传入脚本正文时，生成只通过设置面板配置的本地覆写。
+ * @param {{version:string,date:string,scriptBase?:string,payloads?:Record<string,string>}} options
  * @returns {string} 覆写文件内容
  */
-export function renderStash({ version, date, scriptBase = "" }) {
+export function renderStash({ version, date, scriptBase = "", payloads }) {
 	const at = scriptUrl(scriptBase);
-	const icon = iconUrl(scriptBase);
+	const icon = payloads ? "" : iconUrl(scriptBase);
+	const name = payloads ? `${NAME}（本地版）` : NAME;
+	const desc = payloads
+		? "从覆写详情打开设置链接，或点首页「Siri 大模型」磁贴。选择服务商，填写 API Key 和模型，测试通过后保存。"
+		: `${WHAT}${MODELS}密钥和模型名可以在覆写参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。状态看首页的磁贴。`;
 	const names = ARGUMENTS.map(({ name }) => name);
-	const scripts = HOOKS.flatMap(({ name, pattern, body, binary, timeout, logOnly }) => [
-		`    - match: ${yamlText(pattern)}`,
-		`      name: SiriLLM.${name}`,
-		"      type: request",
-		...(body ? ["      require-body: true", `      max-size: ${body}`] : []),
-		...(binary ? ["      binary-mode: true"] : []),
-		`      timeout: ${timeout}`,
-		`      argument: ${stashJson(logOnly ? ["LogLevel"] : names)}`,
-	]);
-	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => [`  SiriLLM.${name}:`, `    url: ${at(name)}`, "    interval: 86400"]);
+	const scripts = HOOKS.flatMap(({ name, pattern, body, binary, timeout, logOnly }) => {
+		let argument = "";
+		if (!payloads) argument = stashJson(logOnly ? ["LogLevel"] : names);
+		else if (name === "request" || name === "web") argument = yamlText('{"LocalOverride":true}');
+		return [
+			`    - match: ${yamlText(pattern)}`,
+			`      name: SiriLLM.${name}`,
+			"      type: request",
+			...(body ? ["      require-body: true", `      max-size: ${body}`] : []),
+			...(binary ? ["      binary-mode: true"] : []),
+			`      timeout: ${timeout}`,
+			...(argument ? [`      argument: ${argument}`] : []),
+		];
+	});
+	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => {
+		const header = `  SiriLLM.${name}:`;
+		if (!payloads) return [header, `    url: ${at(name)}`, "    interval: 86400"];
+		const source = payloads[name];
+		if (!source) throw new Error(`缺少 Stash 脚本：${name}`);
+		return [header, "    payload: |2", ...source.replace(/\n$/, "").split("\n").map(line => `      ${line}`)];
+	});
 	return [
-		`name: ${yamlText(NAME)}`,
-		`desc: ${yamlText(`${WHAT}${MODELS}密钥和模型名可以在覆写参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。状态看首页的磁贴。`)}`,
+		`name: ${yamlText(name)}`,
+		`desc: ${yamlText(desc)}`,
 		`author: ${yamlText(AUTHOR)}`,
 		`homepage: ${yamlText(HOMEPAGE)}`,
+		...(payloads ? [`openUrl: ${yamlText(ENTRY_URL)}`] : []),
 		...(icon ? [`icon: ${yamlText(icon)}`] : []),
 		"category: 'AI'",
 		`date: ${yamlText(date.slice(0, 10))}`,
 		`version: ${yamlText(version)}`,
-		"arguments-version: 1",
-		"arguments:",
-		...ARGUMENTS.flatMap(stashArgument),
+		...(payloads ? [] : ["arguments-version: 1", "arguments:", ...ARGUMENTS.flatMap(stashArgument)]),
 		"",
 		"http:",
 		"  mitm:",
@@ -205,7 +219,7 @@ export function renderStash({ version, date, scriptBase = "" }) {
 		"    icon: 'waveform'",
 		"    backgroundColor: '#636366'",
 		`    url: ${yamlText(ENTRY_URL)}`,
-		`    argument: ${stashJson(names)}`,
+		...(payloads ? [] : [`    argument: ${stashJson(names)}`]),
 		"",
 		"script-providers:",
 		...providers,
