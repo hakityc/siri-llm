@@ -17,13 +17,13 @@
 
 > 作者：baby。当前由 [SirilLM/siri-llm](<https://github.com/SirilLM/siri-llm>) 仓库维护。
 
-## Stash 本地版
+## Stash 覆写
 
-[1.8.0 本地候选版验收与排查](docs/STASH-ROADMAP.md)
+[1.8.0 候选版验收与排查](docs/STASH-ROADMAP.md)
 
 [配置指南：DeepSeek 对话 + Vertex AI 绘图，绘图单独走 Stash 策略组](docs/STASH-VERTEX.md)
 
-在 [Stash「覆写」中从固定地址下载](https://github.com/hakityc/siri-llm/releases/latest/download/Siri.LLM.local.stoverride)，启用「Siri 大模型（本地版）」。Stash 5.0 及以上可在覆写的「参数」里编辑对话及绘图模型。已在网页设置面板保存的项目优先，API Key 和接管开关在设置面板里管理。
+在 [Stash「覆写」中从固定地址下载](https://github.com/hakityc/siri-llm/releases/latest/download/Siri.LLM.local.stoverride)，启用「Siri 大模型」。从 v1.8.0 起，覆写标题会显示版本号。Stash 5.0 及以上可在覆写的「参数」里编辑对话及绘图模型。已在网页设置面板保存的项目优先，API Key 和接管开关在设置面板里管理。
 
 点首页「Siri 大模型」磁贴进入「模型」，再点「绘图设置」。选择 Gemini，可填仅用于绘图的 AI Studio 密钥，留空沿用原 Gemini 密钥。用赠金时，选与该赠金结算账号关联的 AI Studio 项目。点「画一张试试」确认后保存，原对话服务商和密钥可以继续使用。
 
@@ -38,7 +38,7 @@ npm run build:stash
 
 本地构建生成 `Siri.LLM.local.stoverride`，可以从 iPhone「文件」的分享菜单用 Stash 打开。保持 Stash 已启动并开启 MitM，从首页磁贴或覆写详情打开面板。如果上游覆写也在运行，先将它停用。
 
-覆写文件内含这次构建的脚本。升级本地版时，沿用网页设置面板里已经保存的值。首次从上游版迁移时，仅填在上游覆写「参数」里的密钥需要在本地版的面板里重新填一次。
+覆写文件内含这次构建的脚本。升级覆写时，沿用网页设置面板里已经保存的值。首次从上游版迁移时，仅填在上游覆写「参数」里的密钥需要在新覆写的面板里重新填一次。
 
 ## 上游项目
 

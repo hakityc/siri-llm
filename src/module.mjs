@@ -180,8 +180,8 @@ const STASH_MODEL_ARGUMENTS = [
  */
 export function renderStash({ version, date, scriptBase = "", payloads }) {
 	const at = scriptUrl(scriptBase);
-	const icon = payloads ? "" : iconUrl(scriptBase);
-	const name = payloads ? `${NAME}（本地版）` : NAME;
+	const icon = payloads ? "https://raw.githubusercontent.com/hakityc/siri-llm/main/icons/siri-llm.png" : iconUrl(scriptBase);
+	const name = payloads ? `${NAME} v${version}` : NAME;
 	const desc = payloads
 		? "在「参数」里选择服务商和模型。点首页「Siri 大模型」磁贴打开设置面板，填写 API Key 或测试绘图。"
 		: `${WHAT}${MODELS}密钥和模型名可以在覆写参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。状态看首页的磁贴。`;

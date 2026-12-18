@@ -272,6 +272,8 @@ test("Stash 本地覆写：恢复精简的模型参数，内嵌内容与构建�
 	const override = renderStash({ version: "1.7.0", date: "2026-12-18", payloads });
 	const [settings, providers] = override.split("\nscript-providers:\n");
 	const config = parseYaml(settings);
+	assert.equal(config.name, "Siri 大模型 v" + config.version);
+	assert.equal(config.icon, "https://raw.githubusercontent.com/hakityc/siri-llm/main/icons/siri-llm.png");
 	assert.equal(config.openUrl, `https://${OAUTH_HOST}${ENTRY_PATH}`);
 	assert.deepEqual(Object.keys(config.arguments), ["Provider", "LocalChatModel", "ImageProvider", "ImageModel"]);
 	assert.equal(config.arguments.ImageProvider.default, "off");

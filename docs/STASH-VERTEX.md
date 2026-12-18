@@ -1,6 +1,6 @@
 # Stash 上用 DeepSeek 对话、Vertex AI 绘图
 
-适用于 [Stash 本地版 v1.7.2](https://github.com/hakityc/siri-llm/releases/tag/stash-v1.7.2)。假设 Siri 已能用 DeepSeek 对话。首次安装见 [README](../README.md#stash-本地版)。
+适用于 [Stash 覆写 v1.7.2](https://github.com/hakityc/siri-llm/releases/tag/stash-v1.7.2)。假设 Siri 已能用 DeepSeek 对话。首次安装见 [README](../README.md#stash-覆写)。
 
 **已有项目 ID 和可用的 Vertex AI 专用密钥，直接从第 2 步开始。** 配置保存后，日常只需让 Siri 画图。无需部署中转、手动刷新令牌或给 AI Studio 充值。
 
