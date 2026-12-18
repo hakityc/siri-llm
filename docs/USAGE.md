@@ -91,7 +91,7 @@ security dump-trust-settings -d
 | `RelayURL`、`RelayKey`、`RelayModel`、`RelayFormat` | 普通中转：地址、密钥、模型名、格式（`openai`、`responses` 或 `anthropic`） |
 | `ThinkingLevel` | 对话思考强度：留空按内置自动策略；支持模型对应的档位或自定义值，在设置面板里会按所选模型自动切换下拉选项或手填框 |
 | `WebSearch` | 联网搜索：默认 `0`（关闭），填 `1` 打开。支持内置 Grok / Claude / ChatGPT / Gemini / DeepSeek（`deepseek-flash`），以及 Responses / Claude 格式的中转与自定义服务商，用于 Siri 对话和视觉智能，见[联网搜索](#联网搜索) |
-| `ImageProvider`、`ImageModel`、`ImageThinkingLevel` | 用哪一家画图（`grok` / `openai` / `gemini` / `relay`，留空表示不画图）、模型名与绘图思考强度（留空按内置自动策略；Gemini Nano Banana 默认 `minimal`） |
+| `ImageProvider`、`ImageModel`、`ImageThinkingLevel` | 用哪一家画图（`grok` / `openai` / `gemini` / `relay` / [`vertex`（Stash 本地版配置指南）](STASH-VERTEX.md)，留空表示不画图）、模型名与绘图思考强度（留空按内置自动策略；Gemini Nano Banana 默认 `minimal`） |
 | `SystemPrompt` | 系统提示词，留空用内置的 |
 | `ComposePrompt` | 创作（写作工具里的「撰写」）的提示词，留空用内置的 |
 | `VisionPrompt` | 视觉智能（相机识图）的提示词，留空用内置的 |

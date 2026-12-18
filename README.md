@@ -19,6 +19,8 @@
 
 ## Stash 本地版
 
+[配置指南：DeepSeek 对话 + Vertex AI 绘图，绘图单独走 Stash 策略组](docs/STASH-VERTEX.md)
+
 在 [Stash「覆写」中从固定地址下载](https://github.com/hakityc/siri-llm/releases/latest/download/Siri.LLM.local.stoverride)，启用「Siri 大模型（本地版）」。Stash 5.0 及以上可在覆写的「参数」里编辑对话及绘图模型。已在网页设置面板保存的项目优先，API Key 和接管开关在设置面板里管理。
 
 点首页「Siri 大模型」磁贴进入「模型」，再点「绘图设置」。选择 Gemini，可填仅用于绘图的 AI Studio 密钥，留空沿用原 Gemini 密钥。用赠金时，选与该赠金结算账号关联的 AI Studio 项目。点「画一张试试」确认后保存，原对话服务商和密钥可以继续使用。
